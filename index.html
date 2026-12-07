@@ -34,8 +34,7 @@
       align-items: center;
     }
 
-    .pattern-card > *,
-    .extend-grid > * {
+    .pattern-card > * {
       min-width: 0;
     }
 
@@ -115,38 +114,8 @@
       color: var(--ka-ink-2);
     }
 
-    .extend-section {
-      margin-top: 3rem;
-      padding: 1.75rem;
-    }
-
-    .extend-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 1.5rem;
-      margin-top: 1.25rem;
-      align-items: start;
-    }
-
-    .extend-steps {
-      margin: 0;
-      padding-left: 1.25rem;
-      color: var(--ka-ink-2);
-      min-width: 0;
-      overflow-wrap: break-word;
-    }
-
-    .extend-steps li {
-      margin-bottom: 0.75rem;
-    }
-
-    .extend-steps strong {
-      color: var(--ka-ink);
-    }
-
     @media (max-width: 960px) {
-      .pattern-card,
-      .extend-grid {
+      .pattern-card {
         grid-template-columns: minmax(0, 1fr);
       }
     }
@@ -193,51 +162,6 @@
       </div>
 
       <div class="pattern-grid" id="pattern-catalog-grid"></div>
-    </section>
-
-    <section class="ka-container" aria-labelledby="extend-heading">
-      <div class="ka-card extend-section">
-        <span class="ka-eyebrow">Extensible Catalog Architecture</span>
-        <h2 id="extend-heading">擴充架構：如何新增下一個 Design Pattern</h2>
-        <p style="color: var(--ka-ink-2); margin-top: 0.45rem;">
-          本網站已接入 <strong>Knowledge Atlas</strong> 統一框架（<code>framework/v1</code>）並採用 <code>data/patterns.js</code> + <code>site.config.js</code> 資料驅動架構。新增任何模式（例如 Saga、Circuit Breaker、CQRS）只需兩步，不需修改首頁或導覽列程式碼：
-        </p>
-
-        <div class="extend-grid">
-          <ol class="extend-steps">
-            <li>
-              <strong>建立獨立模式資料夾：</strong>在 <code>patterns/&lt;new-slug&gt;/</code> 下新增 <code>index.html</code>（引入 <code>framework/v1/framework.css</code>、<code>../../data/patterns.js</code>、<code>../../site.config.js</code>、<code>registry.js</code>、<code>ka.js</code>），並放入該模式專屬的動畫模擬器腳本與樣式。
-            </li>
-            <li>
-              <strong>註冊進中央清單：</strong>在 <code>data/patterns.js</code> 的 <code>window.DESIGN_PATTERNS</code> 陣列新增一筆物件，首頁目錄卡片、分類篩選、全文搜尋、全站頁首選單與上下頁切換就會自動同步更新。
-            </li>
-            <li>
-              <strong>Push 至 <code>main</code> 分支：</strong>純靜態 HTML/CSS/JS 免編譯步驟，GitHub Pages 會自動發布更新。
-            </li>
-          </ol>
-
-          <div class="ka-code" data-ka-copy>
-            <div class="ka-code__bar">
-              <span class="ka-code__title">data/patterns.js — 新增模式範例</span>
-            </div>
-            <div class="ka-code__body">
-<pre><code><span class="tok-cmt">// 在 window.DESIGN_PATTERNS 陣列加入一筆物件即可自動上架</span>
-{
-  slug: <span class="tok-str">'saga-orchestration'</span>,
-  title: <span class="tok-str">'Saga Pattern'</span>,
-  zhTitle: <span class="tok-str">'長交易補償協調模式'</span>,
-  category: <span class="tok-str">'distributed'</span>,
-  categoryLabel: <span class="tok-str">'分散式交易與一致性'</span>,
-  difficulty: <span class="tok-str">'進階架構'</span>,
-  readTime: <span class="tok-str">'約 12 分鐘互動圖解'</span>,
-  summary: <span class="tok-str">'跨服務長流程如何透過補償交易回滾...'</span>,
-  path: <span class="tok-str">'patterns/saga-orchestration/index.html'</span>,
-  tags: [<span class="tok-str">'Saga'</span>, <span class="tok-str">'Compensating Action'</span>]
-}</code></pre>
-            </div>
-          </div>
-        </div>
-      </div>
     </section>
   </main>
 
