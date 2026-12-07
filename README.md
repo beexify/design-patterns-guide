@@ -1,0 +1,55 @@
+# Design Patterns Atlas · 設計模式互動圖解
+
+以互動動畫、故障模擬與適用邊界分析為核心的軟體設計模式圖解手冊，透過 GitHub Pages 直接提供瀏覽體驗。
+
+🔗 **線上互動網站（GitHub Pages）**：[https://beexify.github.io/design-patterns-guide/](https://beexify.github.io/design-patterns-guide/)
+
+---
+
+## 目前收錄模式
+
+| 模式 | 中文名稱 | 分類 | 核心互動內容 | 連結 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Transactional Outbox & Inbox** | 發件箱與收件箱模式 | 分散式交易與一致性 | 6 種情境流程動畫（含雙寫反例與 `SIGKILL` 故障恢復）、`UUID × Timestamp` 2×2 去重盲區沙盒、4 種工程補救策略、.NET EF Core 實作與套件比較 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
+
+---
+
+## 專案架構（為擴充而設計）
+
+```text
+design-patterns-guide/
+├── .nojekyll                   # 停用 Jekyll，直接提供靜態資源
+├── index.html                  # 模式目錄總覽頁（自動讀取 data/patterns.js）
+├── data/
+│   └── patterns.js             # 中央模式註冊表（PATTERN_CATEGORIES, DESIGN_PATTERNS）
+├── shared/
+│   ├── theme.css               # 全站共用的設計系統、色彩 Token 與排版樣式
+│   └── layout.js               # 共用頂部導覽列、麵包屑、模式切換選單與頁尾
+└── patterns/
+    └── outbox-inbox/           # 單一設計模式的獨立資料夾
+        ├── index.html          # 模式說明頁與互動介面結構
+        ├── styles.css          # 模擬器畫布與沙盒專用樣式
+        └── simulator.js        # 動畫引擎與互動邏輯
+```
+
+---
+
+## 如何新增下一個 Design Pattern
+
+本專案採用純靜態資料驅動設計，新增模式不需要改動首頁或全站導覽列：
+
+1. 在 `patterns/<new-slug>/` 建立新資料夾與 `index.html`（於 `<body data-base-path="../.." data-pattern-slug="<new-slug>">` 引入共用的 `../../shared/theme.css`、`../../data/patterns.js` 與 `../../shared/layout.js`）。
+2. 在 [`data/patterns.js`](./data/patterns.js) 的 `window.DESIGN_PATTERNS` 陣列新增一筆模式設定物件。
+3. 推送到 `main` 分支後，首頁目錄、分類篩選、搜尋與全站頂部「切換模式」下拉選單都會自動出現新模式，並由 GitHub Pages 自動部署。
+
+---
+
+## 本機預覽
+
+純靜態網站，可用任何 HTTP 伺服器啟動預覽：
+
+```bash
+python3 -m http.server 8765
+```
+
+接著打開瀏覽器造訪 `http://localhost:8765/`。

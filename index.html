@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Design Patterns Atlas · 設計模式互動圖解</title>
+  <meta
+    name="description"
+    content="以互動動畫、故障模擬與實戰邊界分析為核心的軟體設計模式圖解手冊，收錄 Transactional Outbox & Inbox 等分散式系統與後端架構模式。"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./shared/theme.css" />
+  <style>
+    .hub-hero {
+      padding: clamp(2.5rem, 5vw, 4rem) 0 2rem;
+      border-bottom: 1px solid var(--border-subtle);
+      background-color: var(--bg-surface);
+    }
+
+    .hub-hero__inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+      gap: 2rem;
+      align-items: end;
+    }
+
+    .hub-hero__lead {
+      margin: 0.9rem 0 0;
+      font-size: 1.06rem;
+      color: var(--ink-secondary);
+      max-width: 62ch;
+    }
+
+    .hub-hero__meta {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      padding: 1.1rem 1.25rem;
+      background-color: var(--bg-recessed);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      font-size: 0.88rem;
+      color: var(--ink-secondary);
+    }
+
+    .hub-hero__meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .hub-hero__meta-val {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    /* Filter Toolbar */
+    .catalog-section {
+      padding-top: 2.25rem;
+    }
+
+    .catalog-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .category-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .filter-btn {
+      padding: 0.42rem 0.85rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--bg-surface);
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--ink-primary);
+    }
+
+    .filter-btn.is-active {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .search-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-input-wrap svg {
+      position: absolute;
+      left: 0.75rem;
+      color: var(--ink-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 260px;
+      padding: 0.46rem 0.8rem 0.46rem 2.25rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-surface);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 0.88rem;
+      transition: border-color 0.15s ease;
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .pattern-count {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    /* Pattern Catalog Grid */
+    .pattern-grid {
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    .pattern-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
+      gap: 1.75rem;
+      padding: 1.75rem;
+      align-items: center;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .pattern-card > *,
+    .extend-grid > * {
+      min-width: 0;
+    }
+
+    .pattern-card:hover {
+      border-color: var(--accent-border);
+      box-shadow: var(--shadow-md);
+    }
+
+    .pattern-card__badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 0.8rem;
+    }
+
+    .pattern-card__title {
+      font-size: 1.55rem;
+      margin-bottom: 0.25rem;
+    }
+
+    .pattern-card__subtitle {
+      font-size: 1.02rem;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 0.85rem;
+    }
+
+    .pattern-card__summary {
+      color: var(--ink-secondary);
+      margin-bottom: 1rem;
+    }
+
+    .pattern-card__highlights {
+      margin: 0 0 1.25rem;
+      padding-left: 1.15rem;
+      color: var(--ink-secondary);
+      font-size: 0.92rem;
+    }
+
+    .pattern-card__highlights li {
+      margin-bottom: 0.35rem;
+    }
+
+    .pattern-card__tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 1.35rem;
+    }
+
+    .pattern-card__tag {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      background-color: var(--bg-recessed);
+      border: 1px solid var(--border-subtle);
+      color: var(--ink-secondary);
+    }
+
+    .pattern-card__preview {
+      background-color: var(--bg-recessed);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 1.1rem;
+    }
+
+    .pattern-card__preview-caption {
+      margin-top: 0.75rem;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .empty-state {
+      padding: 2.5rem;
+      text-align: center;
+      color: var(--ink-secondary);
+    }
+
+    /* Extensibility Section */
+    .extend-section {
+      margin-top: 3rem;
+      padding: 1.75rem;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .extend-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 1.5rem;
+      margin-top: 1.25rem;
+      align-items: start;
+    }
+
+    .extend-steps {
+      margin: 0;
+      padding-left: 1.25rem;
+      color: var(--ink-secondary);
+      min-width: 0;
+      overflow-wrap: break-word;
+    }
+
+    .extend-steps li {
+      margin-bottom: 0.75rem;
+    }
+
+    .extend-steps strong {
+      color: var(--ink-primary);
+    }
+
+    @media (max-width: 960px) {
+      .hub-hero__inner,
+      .pattern-card,
+      .extend-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .search-input {
+        width: 100%;
+      }
+
+      .search-box {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .search-input-wrap {
+        flex: 1;
+      }
+    }
+  </style>
+</head>
+<body data-base-path=".">
+  <div id="site-header-mount"></div>
+
+  <main>
+    <section class="hub-hero">
+      <div class="container hub-hero__inner">
+        <div>
+          <span class="eyebrow">Architecture &amp; Distributed Systems</span>
+          <h1>設計模式互動圖解手冊</h1>
+          <p class="hub-hero__lead">
+            用「會動的系統圖、故障注入模擬與明確的適用邊界」，拆解容器化微服務與後端工程中最關鍵的架構模式。不只看懂標準流程，更要看清當容器被 <code>SIGKILL</code> 中斷、網路超時、或重試過期時會發生什麼事。
+          </p>
+        </div>
+        <aside class="hub-hero__meta" aria-label="手冊架構資訊">
+          <div class="hub-hero__meta-row">
+            <span>已收錄模式</span>
+            <span class="hub-hero__meta-val" id="hero-pattern-total">1 個</span>
+          </div>
+          <div class="hub-hero__meta-row">
+            <span>註冊架構</span>
+            <span class="hub-hero__meta-val">data/patterns.js</span>
+          </div>
+          <div class="hub-hero__meta-row">
+            <span>部署形式</span>
+            <span class="hub-hero__meta-val">Static / GitHub Pages</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="container catalog-section" aria-labelledby="catalog-heading">
+      <div class="section-heading">
+        <h2 id="catalog-heading">模式目錄</h2>
+        <p>依領域分類篩選或搜尋關鍵字；每個模式都包含互動動畫模擬器與實戰限制分析。</p>
+      </div>
+
+      <div class="catalog-toolbar">
+        <div class="category-filters" id="category-filters" role="group" aria-label="設計模式分類篩選"></div>
+        <div class="search-box">
+          <div class="search-input-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+              type="search"
+              id="pattern-search-input"
+              class="search-input"
+              placeholder="搜尋模式、標籤（如 Outbox、.NET）"
+              aria-label="搜尋設計模式"
+            />
+          </div>
+          <span class="pattern-count" id="pattern-count">顯示 1 / 1</span>
+        </div>
+      </div>
+
+      <div class="pattern-grid" id="pattern-catalog-grid"></div>
+    </section>
+
+    <section class="container" aria-labelledby="extend-heading">
+      <div class="surface-card extend-section">
+        <span class="eyebrow">Extensible Catalog Architecture</span>
+        <h2 id="extend-heading">擴充架構：如何新增下一個 Design Pattern</h2>
+        <p style="color: var(--ink-secondary); margin-top: 0.45rem;">
+          本網站採用資料驅動的模組化架構（<code>data/patterns.js</code> + <code>shared/layout.js</code>）。未來新增任何新模式（例如 Saga、Circuit Breaker、CQRS）只需兩步，不需修改首頁或導覽列程式碼：
+        </p>
+
+        <div class="extend-grid">
+          <ol class="extend-steps">
+            <li>
+              <strong>建立獨立模式資料夾：</strong>在 <code>patterns/&lt;new-slug&gt;/</code> 下新增 <code>index.html</code>（引入 <code>../../shared/theme.css</code>、<code>../../data/patterns.js</code>、<code>../../shared/layout.js</code>），並放入該模式專屬的動畫模擬器腳本與樣式。
+            </li>
+            <li>
+              <strong>註冊進中央清單：</strong>在 <code>data/patterns.js</code> 的 <code>window.DESIGN_PATTERNS</code> 陣列新增一筆物件，首頁目錄卡片、分類篩選、全文搜尋與全站頂部「切換模式」選單就會自動同步更新。
+            </li>
+            <li>
+              <strong>Push 至 <code>main</code> 分支：</strong>純靜態 HTML/CSS/JS 免編譯步驟，GitHub Pages 會自動發布更新。
+            </li>
+          </ol>
+
+          <div class="code-panel">
+            <div class="code-panel__bar">
+              <span>data/patterns.js — 新增模式範例</span>
+            </div>
+            <div class="code-panel__body">
+<pre><code><span class="tok-cmt">// 在 window.DESIGN_PATTERNS 陣列加入一筆物件即可自動上架</span>
+{
+  slug: <span class="tok-str">'saga-orchestration'</span>,
+  title: <span class="tok-str">'Saga Pattern'</span>,
+  zhTitle: <span class="tok-str">'長交易補償協調模式'</span>,
+  category: <span class="tok-str">'distributed'</span>,
+  categoryLabel: <span class="tok-str">'分散式交易與一致性'</span>,
+  difficulty: <span class="tok-str">'進階架構'</span>,
+  readTime: <span class="tok-str">'約 12 分鐘互動圖解'</span>,
+  summary: <span class="tok-str">'跨服務長流程如何透過補償交易回滾...'</span>,
+  path: <span class="tok-str">'patterns/saga-orchestration/index.html'</span>,
+  tags: [<span class="tok-str">'Saga'</span>, <span class="tok-str">'Compensating Action'</span>]
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer-mount"></div>
+
+  <script src="./data/patterns.js"></script>
+  <script src="./shared/layout.js"></script>
+  <script>
+    (function () {
+      var activeCategory = 'all';
+      var searchQuery = '';
+
+      function buildBlueprintPreview(slug) {
+        if (slug === 'outbox-inbox') {
+          return (
+            '<svg viewBox="0 0 420 185" width="100%" role="img" aria-label="Transactional Outbox 與 Inbox 架構簡圖">' +
+              '<rect x="10" y="16" width="120" height="118" rx="8" fill="#FDFCFA" stroke="#C8C1B4" stroke-width="1.2"/>' +
+              '<text x="70" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="#1D222B">Producer + DB</text>' +
+              '<rect x="20" y="47" width="100" height="32" rx="5" fill="#EAF4F5" stroke="#538D97"/>' +
+              '<text x="70" y="67" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1B616E">Orders Table</text>' +
+              '<rect x="20" y="88" width="100" height="32" rx="5" fill="#EAF4F5" stroke="#538D97"/>' +
+              '<text x="70" y="108" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1B616E">Outbox (UUID)</text>' +
+              '<text x="70" y="152" text-anchor="middle" font-size="10" font-weight="600" fill="#257853">單一本地 TX 原子寫入</text>' +
+
+              '<line x1="130" y1="104" x2="176" y2="104" stroke="#2C6298" stroke-width="2" stroke-dasharray="4 3"/>' +
+              '<polygon points="176,100 184,104 176,108" fill="#2C6298"/>' +
+
+              '<rect x="184" y="54" width="66" height="80" rx="8" fill="#EDF3FA" stroke="#7A9EC4" stroke-width="1.2"/>' +
+              '<text x="217" y="86" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2C6298">Message</text>' +
+              '<text x="217" y="102" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2C6298">Queue</text>' +
+              '<text x="217" y="120" text-anchor="middle" font-size="9" fill="#4D6680">At-Least-Once</text>' +
+
+              '<line x1="250" y1="104" x2="282" y2="104" stroke="#2C6298" stroke-width="2" stroke-dasharray="4 3"/>' +
+              '<polygon points="282,100 290,104 282,108" fill="#2C6298"/>' +
+
+              '<rect x="290" y="16" width="120" height="118" rx="8" fill="#FDFCFA" stroke="#C8C1B4" stroke-width="1.2"/>' +
+              '<text x="350" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="#1D222B">Consumer + DB</text>' +
+              '<rect x="300" y="47" width="100" height="32" rx="5" fill="#E9F6EF" stroke="#4D9E75"/>' +
+              '<text x="350" y="67" text-anchor="middle" font-size="10.5" font-weight="600" fill="#257853">Inbox (UNIQUE)</text>' +
+              '<rect x="300" y="88" width="100" height="32" rx="5" fill="#E9F6EF" stroke="#4D9E75"/>' +
+              '<text x="350" y="108" text-anchor="middle" font-size="10.5" font-weight="600" fill="#257853">Business Table</text>' +
+              '<text x="350" y="152" text-anchor="middle" font-size="10" font-weight="600" fill="#257853">單一本地 TX 冪等寫入</text>' +
+
+              '<rect x="132" y="162" width="170" height="18" rx="4" fill="#FCF3E3" stroke="#D9A858"/>' +
+              '<text x="217" y="174.5" text-anchor="middle" font-size="9.5" font-weight="600" fill="#9E6211">Timestamp 契約 ＆ DLQ 邊界防線</text>' +
+            '</svg>'
+          );
+        }
+        return '';
+      }
+
+      function renderCategories() {
+        var container = document.getElementById('category-filters');
+        var categories = window.PATTERN_CATEGORIES || [];
+        container.innerHTML = categories.map(function (cat) {
+          var cls = cat.id === activeCategory ? 'filter-btn is-active' : 'filter-btn';
+          return '<button type="button" class="' + cls + '" id="filter-cat-' + cat.id + '" data-category="' + cat.id + '">' + cat.label + '</button>';
+        }).join('');
+
+        container.querySelectorAll('.filter-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            activeCategory = btn.dataset.category;
+            renderCategories();
+            renderCatalog();
+          });
+        });
+      }
+
+      function renderCatalog() {
+        var patterns = window.DESIGN_PATTERNS || [];
+        var grid = document.getElementById('pattern-catalog-grid');
+        var countEl = document.getElementById('pattern-count');
+        var totalEl = document.getElementById('hero-pattern-total');
+        if (totalEl) {
+          totalEl.textContent = patterns.length + ' 個';
+        }
+
+        var q = searchQuery.trim().toLowerCase();
+        var filtered = patterns.filter(function (p) {
+          var matchesCat = activeCategory === 'all' || p.category === activeCategory;
+          if (!matchesCat) return false;
+          if (!q) return true;
+          var haystack = [
+            p.title,
+            p.zhTitle,
+            p.categoryLabel,
+            p.summary,
+            (p.tags || []).join(' '),
+            (p.highlights || []).join(' ')
+          ].join(' ').toLowerCase();
+          return haystack.indexOf(q) !== -1;
+        });
+
+        countEl.textContent = '顯示 ' + filtered.length + ' / ' + patterns.length;
+
+        if (filtered.length === 0) {
+          grid.innerHTML =
+            '<div class="surface-card empty-state">' +
+              '<p>找不到符合「' + searchQuery.replace(/</g, '&lt;') + '」的設計模式。</p>' +
+              '<button type="button" class="btn btn--sm" id="btn-reset-filters">重設篩選條件</button>' +
+            '</div>';
+          var resetBtn = document.getElementById('btn-reset-filters');
+          if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+              activeCategory = 'all';
+              searchQuery = '';
+              document.getElementById('pattern-search-input').value = '';
+              renderCategories();
+              renderCatalog();
+            });
+          }
+          return;
+        }
+
+        grid.innerHTML = filtered.map(function (p) {
+          var highlightsHtml = (p.highlights || []).map(function (item) {
+            return '<li>' + item + '</li>';
+          }).join('');
+
+          var tagsHtml = (p.tags || []).map(function (tag) {
+            return '<span class="pattern-card__tag">' + tag + '</span>';
+          }).join('');
+
+          return (
+            '<article class="surface-card pattern-card" data-pattern="' + p.slug + '">' +
+              '<div>' +
+                '<div class="pattern-card__badges">' +
+                  '<span class="tag tag--accent">' + p.categoryLabel + '</span>' +
+                  '<span class="tag">' + p.difficulty + '</span>' +
+                  '<span class="tag">' + p.readTime + '</span>' +
+                '</div>' +
+                '<h3 class="pattern-card__title">' + p.title + '</h3>' +
+                '<div class="pattern-card__subtitle">' + p.zhTitle + '</div>' +
+                '<p class="pattern-card__summary">' + p.summary + '</p>' +
+                '<ul class="pattern-card__highlights">' + highlightsHtml + '</ul>' +
+                '<div class="pattern-card__tags">' + tagsHtml + '</div>' +
+                '<a class="btn btn--primary" id="btn-open-' + p.slug + '" href="' + p.path + '">' +
+                  '<span>進入互動動畫模擬器</span>' +
+                  '<span aria-hidden="true">→</span>' +
+                '</a>' +
+              '</div>' +
+              '<div class="pattern-card__preview">' +
+                buildBlueprintPreview(p.slug) +
+                '<div class="pattern-card__preview-caption">' +
+                  '<span>包含 6 組情境動畫 + 2×2 盲區沙盒</span>' +
+                  '<span>更新：' + p.updatedAt + '</span>' +
+                '</div>' +
+              '</div>' +
+            '</article>'
+          );
+        }).join('');
+      }
+
+      document.addEventListener('DOMContentLoaded', function () {
+        renderCategories();
+        renderCatalog();
+
+        var searchEl = document.getElementById('pattern-search-input');
+        if (searchEl) {
+          searchEl.addEventListener('input', function () {
+            searchQuery = searchEl.value;
+            renderCatalog();
+          });
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

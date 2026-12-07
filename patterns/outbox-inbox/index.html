@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transactional Outbox &amp; Inbox 模式互動圖解 · Design Patterns Atlas</title>
+  <meta
+    name="description"
+    content="互動動畫解析 Transactional Outbox &amp; Inbox 模式：如何解決容器化 API 遭遇 SIGKILL 的雙寫難題、如何設計前端 UUID 與時間契約，以及過期去重盲區的完整應對策略。"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="../../shared/theme.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-base-path="../.." data-pattern-slug="outbox-inbox">
+  <div id="site-header-mount"></div>
+
+  <main>
+    <!-- Hero -->
+    <section class="pattern-hero">
+      <div class="container">
+        <div class="pattern-hero__meta">
+          <span class="tag tag--accent">分散式交易與一致性</span>
+          <span class="tag">分散式實務核心</span>
+          <span class="tag">At-Least-Once + Idempotency</span>
+        </div>
+        <h1>Transactional Outbox &amp; Inbox</h1>
+        <div class="pattern-hero__subtitle">發件箱與收件箱模式：容器化 API 面對突然中斷的資料一致性防線</div>
+        <p class="pattern-hero__lead">
+          在 Kubernetes 或 Docker 環境裡，<strong>Graceful Shutdown（優雅關閉）</strong>只能涵蓋正常發版或縮容；遇到 OOMKilled、節點斷電或強制 <code>SIGKILL</code> 時，任何關閉勾子都不會執行。當你的 API 需要同時「寫入資料庫」又「發送 Message Queue」，兩者之間沒有跨系統原子性——這就是著名的<strong>雙寫難題（Dual-Write Problem）</strong>。
+        </p>
+        <div class="formula-banner" role="note">
+          <span class="formula-banner__label">核心公式</span>
+          <span>「恰好一次」的業務效果 ＝ Outbox（保證 At-Least-Once 絕不漏發）＋ Inbox（保證重複收到絕不重複做）</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Layout with Sticky TOC -->
+    <div class="container page-layout">
+      <aside class="toc-sidebar" aria-label="章節導覽">
+        <div class="toc-sidebar__title">本頁導覽</div>
+        <ul class="toc-list" id="page-toc-list">
+          <li><a class="toc-link is-active" href="#sec-simulator" id="toc-simulator">1. 互動動畫模擬器</a></li>
+          <li><a class="toc-link" href="#sec-solves" id="toc-solves">2. 可以解決什麼問題</a></li>
+          <li><a class="toc-link" href="#sec-limitations" id="toc-limitations">3. 不能解決與必考量的點</a></li>
+          <li><a class="toc-link" href="#sec-contract" id="toc-contract">4. 時間契約與 .NET 實戰</a></li>
+        </ul>
+      </aside>
+
+      <div class="content-column">
+        <!-- Section 1: Interactive Simulator -->
+        <section id="sec-simulator" aria-labelledby="heading-simulator">
+          <div class="section-heading">
+            <span class="eyebrow">01 / Interactive Architecture Simulator</span>
+            <h2 id="heading-simulator">互動架構動畫模擬器</h2>
+            <p>切換以下 6 種情境，觀察沒有 Outbox 時的災難現場，以及 Outbox + Inbox 如何把「跨系統故障」收斂為「單一資料庫的本地原子性」。</p>
+          </div>
+
+          <div class="surface-card simulator-shell">
+            <div class="scenario-tabs" id="scenario-tabs" role="tablist" aria-label="選擇模擬情境">
+              <button type="button" class="scenario-tab" id="scenario-btn-lost-message" data-scenario="lost-message" role="tab">
+                <span class="scenario-tab__type scenario-tab__type--bad">❌ 反例 1 · 無 Outbox</span>
+                <span class="scenario-tab__name">DB 成功後掛掉 → 漏發訊息</span>
+              </button>
+              <button type="button" class="scenario-tab" id="scenario-btn-ghost-event" data-scenario="ghost-event" role="tab">
+                <span class="scenario-tab__type scenario-tab__type--bad">❌ 反例 2 · 無 Outbox</span>
+                <span class="scenario-tab__name">先送 Queue 後失敗 → 幽靈事件</span>
+              </button>
+              <button type="button" class="scenario-tab is-active" id="scenario-btn-happy-path" data-scenario="happy-path" role="tab">
+                <span class="scenario-tab__type scenario-tab__type--good">✅ 正解 3 · 完整閉環</span>
+                <span class="scenario-tab__name">Outbox + Inbox 正常完整流程</span>
+              </button>
+              <button type="button" class="scenario-tab" id="scenario-btn-relay-crash" data-scenario="relay-crash" role="tab">
+                <span class="scenario-tab__type scenario-tab__type--good">⚡ 故障恢復 4 · 上游重送</span>
+                <span class="scenario-tab__name">Relay 回寫前 SIGKILL → 重複被擋下</span>
+              </button>
+              <button type="button" class="scenario-tab" id="scenario-btn-consumer-crash" data-scenario="consumer-crash" role="tab">
+                <span class="scenario-tab__type scenario-tab__type--good">⚡ 故障恢復 5 · 下游重派</span>
+                <span class="scenario-tab__name">Consumer ACK 前 SIGKILL → Inbox 冪等</span>
+              </button>
+              <button type="button" class="scenario-tab" id="scenario-btn-expired-blindspot" data-scenario="expired-blindspot" role="tab">
+                <span class="scenario-tab__type scenario-tab__type--warn">⚠️ 邊界警示 6 · 過期盲區</span>
+                <span class="scenario-tab__name">超過 Inbox 清除時限 → 攔截進 DLQ</span>
+              </button>
+            </div>
+
+            <!-- Controls -->
+            <div class="sim-controls">
+              <div class="sim-controls__buttons">
+                <button type="button" class="btn btn--primary btn--sm" id="btn-play">▶ 自動播放</button>
+                <button type="button" class="btn btn--sm" id="btn-prev">← 上一步</button>
+                <button type="button" class="btn btn--sm" id="btn-next">下一步 →</button>
+                <button type="button" class="btn btn--sm" id="btn-reset">↺ 重設</button>
+              </div>
+              <div class="sim-controls__right">
+                <div class="step-dots" id="step-dots-container" aria-label="步驟進度"></div>
+                <div class="speed-group" role="group" aria-label="播放速度">
+                  <button type="button" class="speed-btn" id="btn-speed-075" data-speed="0.75">0.75x</button>
+                  <button type="button" class="speed-btn is-active" id="btn-speed-1" data-speed="1">1x</button>
+                  <button type="button" class="speed-btn" id="btn-speed-15" data-speed="1.5">1.5x</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Stage -->
+            <div class="sim-stage" id="sim-stage">
+              <svg class="sim-svg-layer" id="sim-svg-layer" aria-hidden="true"></svg>
+              <div class="sim-packet" id="sim-packet" aria-hidden="true">
+                <span id="sim-packet-label">UUID: a7f2</span>
+              </div>
+
+              <div class="sim-nodes">
+                <!-- Node 1: Frontend / Client -->
+                <div class="sim-node" id="node-client">
+                  <div class="sim-node__head">
+                    <div>
+                      <div class="sim-node__title">Frontend / Client</div>
+                      <div class="sim-node__sub">意圖發起者</div>
+                    </div>
+                    <span class="sim-node__status" id="status-client">IDLE</span>
+                  </div>
+                  <div class="sim-node__body">
+                    <div class="mini-box">
+                      <div class="mini-box__label"><span>Idempotency-Key</span></div>
+                      <div class="mini-kv" id="client-uuid-val">—</div>
+                    </div>
+                    <div class="mini-box">
+                      <div class="mini-box__label"><span>請求狀態</span></div>
+                      <div class="mini-kv" id="client-attempt-val">等待使用者送出結帳</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Node 2: Producer API + Local DB -->
+                <div class="sim-node" id="node-producer">
+                  <div class="sim-node__head">
+                    <div>
+                      <div class="sim-node__title">Producer API + DB</div>
+                      <div class="sim-node__sub">Orders Service</div>
+                    </div>
+                    <span class="sim-node__status" id="status-producer">READY</span>
+                  </div>
+                  <div class="sim-node__body">
+                    <div class="tx-bracket" id="producer-tx-bracket">
+                      <div class="tx-bracket__bar">
+                        <span>DB Transaction</span>
+                        <span id="producer-tx-state">IDLE</span>
+                      </div>
+                      <div class="mini-table">
+                        <div class="mini-table__name"><span>Orders</span><span>業務表</span></div>
+                        <div class="mini-table__rows" id="producer-orders-rows">
+                          <div class="mini-empty">(尚無資料)</div>
+                        </div>
+                      </div>
+                      <div class="mini-table">
+                        <div class="mini-table__name"><span>Outbox</span><span>發件箱</span></div>
+                        <div class="mini-table__rows" id="producer-outbox-rows">
+                          <div class="mini-empty">(尚無資料)</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Node 3: Outbox Relay -->
+                <div class="sim-node" id="node-relay">
+                  <div class="sim-node__head">
+                    <div>
+                      <div class="sim-node__title">Outbox Relay</div>
+                      <div class="sim-node__sub">背景 Worker</div>
+                    </div>
+                    <span class="sim-node__status" id="status-relay">STANDBY</span>
+                  </div>
+                  <div class="sim-node__body">
+                    <div class="mini-box">
+                      <div class="mini-box__label"><span>輪詢與轉發狀態</span></div>
+                      <div class="mini-kv" id="relay-state-box">等待 Outbox 待發事件</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Node 4: Message Queue -->
+                <div class="sim-node" id="node-queue">
+                  <div class="sim-node__head">
+                    <div>
+                      <div class="sim-node__title">Message Queue</div>
+                      <div class="sim-node__sub">RabbitMQ / Kafka</div>
+                    </div>
+                    <span class="sim-node__status" id="status-queue">EMPTY</span>
+                  </div>
+                  <div class="sim-node__body">
+                    <div class="mini-box queue-slot">
+                      <div class="mini-box__label"><span>佇列訊息 (At-Least-Once)</span></div>
+                      <div class="mini-kv" id="queue-slot-box">(佇列為空)</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Node 5: Consumer + Local DB -->
+                <div class="sim-node" id="node-consumer">
+                  <div class="sim-node__head">
+                    <div>
+                      <div class="sim-node__title">Consumer + DB</div>
+                      <div class="sim-node__sub">Shipping Service</div>
+                    </div>
+                    <span class="sim-node__status" id="status-consumer">LISTENING</span>
+                  </div>
+                  <div class="sim-node__body">
+                    <div class="tx-bracket" id="consumer-tx-bracket">
+                      <div class="tx-bracket__bar">
+                        <span>DB Transaction</span>
+                        <span id="consumer-tx-state">IDLE</span>
+                      </div>
+                      <div class="mini-table">
+                        <div class="mini-table__name"><span>Inbox</span><span>UNIQUE(UUID)</span></div>
+                        <div class="mini-table__rows" id="consumer-inbox-rows">
+                          <div class="mini-empty">(尚無紀錄)</div>
+                        </div>
+                      </div>
+                      <div class="mini-table">
+                        <div class="mini-table__name"><span>Shipments</span><span>下游業務表</span></div>
+                        <div class="mini-table__rows" id="consumer-shipments-rows">
+                          <div class="mini-empty">(尚無出貨單)</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="dlq-pill" id="consumer-dlq-pill">
+                      <span>DLQ (死信佇列)</span>
+                      <span id="consumer-dlq-val">0 筆</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Narrative Card -->
+            <div class="sim-narrative" id="sim-narrative">
+              <div class="sim-narrative__head">
+                <div class="sim-narrative__title-wrap">
+                  <span class="sim-narrative__step" id="narrative-step-badge">STEP 1 / 6</span>
+                  <span class="sim-narrative__title" id="narrative-title">準備模擬</span>
+                </div>
+                <span class="tag" id="narrative-consistency-badge">資料狀態</span>
+              </div>
+              <p class="sim-narrative__desc" id="narrative-desc"></p>
+              <div class="sim-narrative__impact" id="narrative-impact"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 2: What It Solves -->
+        <section id="sec-solves" aria-labelledby="heading-solves">
+          <div class="section-heading">
+            <span class="eyebrow">02 / What Problems It Solves</span>
+            <h2 id="heading-solves">Outbox &amp; Inbox 可以解決什麼問題？</h2>
+            <p>把跨系統的「不可靠邊界」收斂進單一資料庫的 ACID Transaction，解決容器化微服務最棘手的五件事。</p>
+          </div>
+
+          <div class="solve-grid">
+            <article class="surface-card solve-card">
+              <div class="solve-card__num">SOLVES 01</div>
+              <h3>消滅雙寫不一致（漏發與幽靈事件）</h3>
+              <p>
+                業務資料與 <code>Outbox</code> 事件寫入在<strong>同一個 DB Transaction</strong> 完成：Commit 成功就一定兩者皆存（絕不漏發），業務失敗 Rollback 時 <code>Outbox</code> 也一併撤銷（絕不發出不存在訂單的幽靈事件）。
+              </p>
+            </article>
+
+            <article class="surface-card solve-card">
+              <div class="solve-card__num">SOLVES 02</div>
+              <h3>扛住容器無預警 SIGKILL / OOM</h3>
+              <p>
+                就算容器在 <code>Commit</code> 之前被強制擊殺，資料庫偵測連線中斷會自動 Rollback；若在 <code>Commit</code> 之後、送 Queue 或回傳 ACK 前被殺，重啟後的 Relay 與 Queue 重試機制會自動接力完成。
+              </p>
+            </article>
+
+            <article class="surface-card solve-card">
+              <div class="solve-card__num">SOLVES 03</div>
+              <h3>達成業務層的「恰好一次（Exactly-Once Effect）」</h3>
+              <p>
+                Message Queue 與 Outbox 本質都是 <strong>At-Least-Once（可能重複送）</strong>。透過下游在同一個本地 Transaction 內寫入 <code>Inbox (UNIQUE UUID)</code> 與業務表，重複抵達的事件會被安全擋下並直接 ACK。
+              </p>
+            </article>
+
+            <article class="surface-card solve-card">
+              <div class="solve-card__num">SOLVES 04</div>
+              <h3>解耦上游 API 與 Queue 可用性</h3>
+              <p>
+                即使 RabbitMQ / Kafka 暫時斷線或維護 30 秒，使用者的下單 API 依然能正常寫入本地 DB 並快速回應 <code>201 Created</code>；待 Broker 恢復後，Outbox Relay 會以指數退避自動補送積壓事件。
+              </p>
+            </article>
+
+            <article class="surface-card solve-card solve-card--wide">
+              <div class="solve-card__num">SOLVES 05 / End-to-End Frontend UUID</div>
+              <h3>結合前端 Idempotency-Key，形成從瀏覽器到下游的端到端防線</h3>
+              <p>
+                當容器剛好在「DB 已 Commit、HTTP 回應尚未送回」時死亡，後端無法分辨重試是「連點重複」還是「真的要下第二筆」。因此最安全的起點是<strong>由前端在初始化操作時就固定一個 UUID</strong>，並與後端共享同一條規則：
+              </p>
+              <div class="frontend-rules">
+                <div class="frontend-rule">
+                  <strong>1. 進入頁面前就產生 UUID</strong>
+                  切勿寫在按鈕 <code>onClick</code> 裡每次點擊重新 <code>crypto.randomUUID()</code>，否則連點或失敗重按都會失去冪等保護。
+                </div>
+                <div class="frontend-rule">
+                  <strong>2. 暫時失敗必須保留同一個 UUID</strong>
+                  遇到 Timeout、斷線、<code>502 / 503 / 504</code> 或容器重啟時，重試必須帶同一個 <code>Idempotency-Key</code>。
+                </div>
+                <div class="frontend-rule">
+                  <strong>3. 開啟新單或改單時換新 UUID</strong>
+                  上一筆明確成功（<code>200/201</code>），或收到 <code>400/422</code> 後修改了 Payload 內容，才產生新 UUID（高風險結帳可更進一步先建 Draft 訂單取固定 <code>OrderId</code>）。
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Section 3: What It CANNOT Solve + Interactive Blind-Spot Sandbox -->
+        <section id="sec-limitations" aria-labelledby="heading-limitations">
+          <div class="section-heading">
+            <span class="eyebrow">03 / Limitations &amp; Critical Blind Spots</span>
+            <h2 id="heading-limitations">不可以解決什麼問題？與必須思考的工程盲區</h2>
+            <p>Outbox &amp; Inbox 並不是銀彈。當 Consumer 無法永久保留所有 <code>Inbox</code> 紀錄，或副作用發生在資料庫之外時，你必須明確設計對應的補償與攔截規則。</p>
+          </div>
+
+          <!-- Interactive 2x2 Blind-Spot Sandbox -->
+          <div class="surface-card sandbox-panel" aria-labelledby="sandbox-title">
+            <span class="eyebrow">Interactive 2×2 Deduplication Sandbox</span>
+            <h3 id="sandbox-title" style="margin-bottom: 0.35rem;">去重盲區互動沙盒：當 Consumer 定期清理 Inbox 時會發生什麼事？</h3>
+            <p style="color: var(--ink-secondary); font-size: 0.93rem; margin-bottom: 1rem;">
+              假設我們約定 <strong>Producer 最多重試 3 天</strong>、<strong>Consumer Inbox 保留 7 天後清除</strong>。請調整下方訊息的「產生時間（Timestamp）」與「Inbox 是否找得到 UUID」，觀察 2×2 判定表的變化：
+            </p>
+
+            <div class="sandbox-controls">
+              <div>
+                <span class="sandbox-control-group__label">1. 選擇訊息的原始產生時間（OccurredAtUtc）</span>
+                <div class="segmented-row" role="group" aria-label="選擇訊息時間">
+                  <button type="button" class="seg-btn is-active" id="ts-opt-1h" data-age="1h">1 小時前</button>
+                  <button type="button" class="seg-btn" id="ts-opt-2d" data-age="2d">2 天前</button>
+                  <button type="button" class="seg-btn" id="ts-opt-5d" data-age="5d">5 天前</button>
+                  <button type="button" class="seg-btn" id="ts-opt-10d" data-age="10d">10 天前（已過期）</button>
+                </div>
+                <div class="retention-meter" aria-hidden="true">
+                  <div class="retention-bar">
+                    <div class="retention-bar__contract" title="0~3天：允許重試視窗"></div>
+                    <div class="retention-bar__buffer" title="3~7天：緩衝與 DLQ 人工重放安全區"></div>
+                    <div class="retention-bar__expired" title=">7天：Inbox 已清除"></div>
+                  </div>
+                  <div class="retention-labels">
+                    <span>0 天（重試視窗 ≤ 3 天）</span>
+                    <span>3 ~ 7 天（緩衝區）</span>
+                    <span>&gt; 7 天（Inbox 已清）</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <span class="sandbox-control-group__label">2. 查詢 Consumer Inbox 表結果</span>
+                <div class="segmented-row" role="group" aria-label="Inbox 查詢結果">
+                  <button type="button" class="seg-btn is-active" id="uuid-opt-missing" data-found="false">UUID 不在 Inbox 裡</button>
+                  <button type="button" class="seg-btn" id="uuid-opt-found" data-found="true">UUID 已存在 Inbox 中</button>
+                </div>
+                <p style="margin: 0.7rem 0 0; font-size: 0.82rem; color: var(--ink-secondary);">
+                  試試把時間切到 <strong>「10 天前」</strong> 並選擇 <strong>「UUID 不在 Inbox 裡」</strong>，看看為什麼會進入無法判定的盲區。
+                </p>
+              </div>
+            </div>
+
+            <!-- 2x2 Matrix -->
+            <div class="matrix-grid" role="grid" aria-label="UUID 與 Timestamp 2乘2 判定矩陣">
+              <div class="matrix-head matrix-head--corner">Timestamp \ UUID</div>
+              <div class="matrix-head">UUID 已存在 Inbox 裡</div>
+              <div class="matrix-head">UUID 不在 Inbox 裡</div>
+
+              <div class="matrix-row-head">
+                <span>在保留期內</span>
+                <span style="font-family: var(--font-mono); font-size: 0.73rem; color: var(--ok);">≤ 7 天（紀錄保證還在）</span>
+              </div>
+              <div class="matrix-cell cell-dup" id="quadrant-in-found">
+                <div class="matrix-cell__title">✅ 確定重複</div>
+                <div class="matrix-cell__desc">先前已處理並留下紀錄。安全略過業務邏輯，直接回傳 ACK 消掉重複訊息。</div>
+              </div>
+              <div class="matrix-cell cell-ok" id="quadrant-in-missing">
+                <div class="matrix-cell__title">✅ 確定沒做過（新訊息）</div>
+                <div class="matrix-cell__desc">在保留期內查無此 UUID，可放心在單一 TX 內寫入 Inbox 與業務資料。</div>
+              </div>
+
+              <div class="matrix-row-head">
+                <span>超過清除時間</span>
+                <span style="font-family: var(--font-mono); font-size: 0.73rem; color: var(--warn);">&gt; 7 天（紀錄可能已清）</span>
+              </div>
+              <div class="matrix-cell cell-dup" id="quadrant-out-found">
+                <div class="matrix-cell__title">✅ 確定重複（尚未清到）</div>
+                <div class="matrix-cell__desc">剛好清理排程還沒刪到此筆，仍可抓出重複，直接略過並 ACK。</div>
+              </div>
+              <div class="matrix-cell cell-blind" id="quadrant-out-missing">
+                <div class="matrix-cell__title">❓ 無法確認是否重複（盲區）</div>
+                <div class="matrix-cell__desc">系統已無法分辨是「8 天前做過但紀錄被清」，還是「遲到了 8 天才第一次來」。</div>
+              </div>
+            </div>
+
+            <!-- Live Diagnosis Output -->
+            <div class="sandbox-diagnosis" id="sandbox-diagnosis" aria-live="polite">
+              <div class="sandbox-diagnosis__title" id="sandbox-diagnosis-title"></div>
+              <p class="sandbox-diagnosis__desc" id="sandbox-diagnosis-desc"></p>
+            </div>
+
+            <!-- 4 Strategies for the Blind Spot -->
+            <div class="strategy-picker__title">當落入右下角「❓ 無法確認（過期且查無 UUID）」時，依業務性質選擇這 4 種應對策略：</div>
+            <div class="strategy-tabs" role="tablist" aria-label="過期盲區應對策略">
+              <button type="button" class="strategy-btn is-active" id="strategy-btn-dlq" data-strategy="dlq" role="tab">1. 進 DLQ + 告警人工查證</button>
+              <button type="button" class="strategy-btn" id="strategy-btn-business" data-strategy="business" role="tab">2. 改查永久業務表 / 帳本</button>
+              <button type="button" class="strategy-btn" id="strategy-btn-drop" data-strategy="drop" role="tab">3. 過期直接丟棄（Drop）</button>
+              <button type="button" class="strategy-btn" id="strategy-btn-overwrite" data-strategy="overwrite" role="tab">4. 搭配 Version 安全覆蓋</button>
+            </div>
+            <div class="strategy-detail" id="strategy-detail-panel"></div>
+          </div>
+
+          <!-- Other Non-Goals & Pitfalls -->
+          <div class="pitfalls-grid">
+            <article class="surface-card pitfall-card">
+              <div class="pitfall-card__tag">CANNOT SOLVE 01 · 外部副作用</div>
+              <h3>無法保護「無 DB Transaction」的外部動作</h3>
+              <p>
+                如果 Consumer 要做的事是<strong>發 Email、送簡訊、或呼叫外部銀行 API</strong>，你無法讓外部郵件伺服器跟你的 DB 共享同一個 Transaction。
+              </p>
+              <div class="pitfall-card__fix">
+                <strong>解法：</strong>若第三方支援 <code>Idempotency-Key</code>（如 Stripe、LINE Pay），就把 <code>MessageId</code> 往下傳；若不支援（如傳統 SMTP），則須在「極低機率多寄一封（先寄再記 Inbox）」與「極低機率漏寄（先記 Inbox 再寄）」之間依風險取捨。
+              </div>
+            </article>
+
+            <article class="surface-card pitfall-card">
+              <div class="pitfall-card__tag">CANNOT SOLVE 02 · 即時強一致性</div>
+              <h3>只保證「最終一致性」，不保證「立即可見」</h3>
+              <p>
+                API 回傳成功時，Outbox 才剛落盤，Relay 可能在幾十毫秒後才推到 Queue，下游更晚才處理完畢。使用者重新整理頁面時，下游資料可能還沒出現。
+              </p>
+              <div class="pitfall-card__fix">
+                <strong>解法：</strong>UI 設計需配合「處理中（Pending / Processing）」狀態提示、WebSocket/SignalR 主動推播，或對即時性要求極高的流程改採同步呼叫。
+              </div>
+            </article>
+
+            <article class="surface-card pitfall-card">
+              <div class="pitfall-card__tag">PITFALL 03 · 併發與亂序</div>
+              <h3>多台 Pod 同時搶掃 Outbox 與事件亂序</h3>
+              <p>
+                K8s 通常會跑多個 API Replica。若多個 Pod 同時 <code>SELECT</code> 未發送的 Outbox，會導致同一筆被連發多次；平行發送也可能讓「訂單取消」比「訂單建立」先到下游。
+              </p>
+              <div class="pitfall-card__fix">
+                <strong>解法：</strong>查詢加上資料庫行鎖跳過（PostgreSQL / MySQL 8+ 用 <code>FOR UPDATE SKIP LOCKED</code>；SQL Server 用 <code>WITH (UPDLOCK, READPAST)</code>），並以 Partition Key 或實體版本號（<code>Version</code>）防止舊事件覆蓋新狀態。
+              </div>
+            </article>
+
+            <article class="surface-card pitfall-card">
+              <div class="pitfall-card__tag">PITFALL 04 · 表膨脹與清理效能</div>
+              <h3>大量 DELETE 導致鎖表與 WAL 爆衝</h3>
+              <p>
+                把 Outbox/Inbox 當長期資料表且在離峰一次執行全表 <code>DELETE WHERE CreatedAt &lt; ...</code>，在高流量環境會造成交易日誌飆升、鎖表甚至拖慢線上 API。
+              </p>
+              <div class="pitfall-card__fix">
+                <strong>解法：</strong>中低流量改用背景排程「分批小量刪除（每次 1,000 筆）」；高流量則應對 Outbox / Inbox 做 <strong>Table Partitioning（按天或按週分區）</strong>，過期直接 <code>DROP PARTITION</code>，或於上游改採 <strong>CDC（Debezium）</strong> 讀取 WAL 免除輪詢。
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Section 4: Time Contract & .NET Reference -->
+        <section id="sec-contract" aria-labelledby="heading-contract">
+          <div class="section-heading">
+            <span class="eyebrow">04 / Time Contract &amp; .NET Implementation</span>
+            <h2 id="heading-contract">有界去重時間契約與 .NET 實戰參考</h2>
+            <p>只有當 Producer 的最大重試期限嚴格小於 Consumer Inbox 保留期，並搭配過期拒收檢查，短期去重才能在正常視窗內達到 100% 安全。</p>
+          </div>
+
+          <div class="surface-card contract-card">
+            <div class="contract-formula">
+              Producer 最大重試時限（例：3 天） &lt; Consumer Inbox 保留時間（例：7 天，含 DLQ 人工處理緩衝）
+            </div>
+            <div class="contract-timeline">
+              <div class="contract-phase contract-phase--retry">
+                <strong>0 ~ 3 天：合法重試視窗</strong>
+                <span>Producer 發生錯誤時固定保留初次產生的 <code>OccurredAtUtc</code> 持續重試；超過 3 天停止自動重試並告警。</span>
+              </div>
+              <div class="contract-phase contract-phase--buffer">
+                <strong>3 ~ 7 天：Inbox 安全緩衝期</strong>
+                <span>就算遇到連假修 bug 後從 DLQ 人工重放，Inbox 紀錄仍在，重複事件依舊 100% 抓得出來。</span>
+              </div>
+              <div class="contract-phase contract-phase--expired">
+                <strong>&gt; 7 天：超過契約邊界</strong>
+                <span>Inbox 舊紀錄可安全 <code>DROP PARTITION</code>；若有漏網過期訊息抵達且查無 UUID，交由 DLQ / 永久業務表攔截。</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="code-tabs" role="tablist" aria-label="程式碼與套件比較切換">
+            <button type="button" class="code-tab-btn is-active" id="code-tab-producer" data-tab="producer" role="tab">Producer 原子寫入（EF Core）</button>
+            <button type="button" class="code-tab-btn" id="code-tab-consumer" data-tab="consumer" role="tab">Consumer 原子去重（Inbox + Timestamp）</button>
+            <button type="button" class="code-tab-btn" id="code-tab-libraries" data-tab="libraries" role="tab">.NET 成熟套件選型</button>
+          </div>
+
+          <!-- Tab 1: Producer -->
+          <div id="code-panel-producer" class="code-panel">
+            <div class="code-panel__bar">
+              <span>ProducerEndpoint.cs — 單一 DB Transaction 綁定 Idempotency + Orders + Outbox</span>
+              <button type="button" class="code-copy-btn" id="btn-copy-producer" data-copy-target="code-src-producer">複製程式碼</button>
+            </div>
+            <div class="code-panel__body">
+<pre id="code-src-producer"><code><span class="tok-fn">app.MapPost</span>(<span class="tok-str">"/orders"</span>, <span class="tok-kw">async</span> (HttpRequest req, CreateOrderDto dto, AppDbContext db) =&gt;
+{
+    <span class="tok-kw">var</span> idempotencyKey = req.Headers[<span class="tok-str">"Idempotency-Key"</span>].FirstOrDefault();
+    <span class="tok-kw">if</span> (<span class="tok-kw">string</span>.IsNullOrWhiteSpace(idempotencyKey))
+        <span class="tok-kw">return</span> Results.BadRequest(<span class="tok-str">"Missing Idempotency-Key header."</span>);
+
+    <span class="tok-cmt">// 1. 快速路徑：擋掉前端重試或容器重啟前的重複送出</span>
+    <span class="tok-kw">var</span> existing = <span class="tok-kw">await</span> db.IdempotencyRecords
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x =&gt; x.Key == idempotencyKey);
+
+    <span class="tok-kw">if</span> (existing <span class="tok-kw">is not null</span>)
+        <span class="tok-kw">return</span> Results.Content(existing.ResponseBody, <span class="tok-str">"application/json"</span>, statusCode: existing.StatusCode);
+
+    <span class="tok-cmt">// 2. 單一本地 Transaction：業務寫入 + 冪等紀錄 + Outbox 事件</span>
+    <span class="tok-kw">await using var</span> tx = <span class="tok-kw">await</span> db.Database.BeginTransactionAsync();
+
+    <span class="tok-kw">var</span> order = <span class="tok-kw">new</span> Order { Id = Guid.NewGuid(), ProductId = dto.ProductId, Quantity = dto.Quantity };
+    db.Orders.Add(order);
+
+    <span class="tok-kw">var</span> now = DateTime.UtcNow;
+    db.OutboxMessages.Add(<span class="tok-kw">new</span> OutboxMessage
+    {
+        Id = Guid.NewGuid(),          <span class="tok-cmt">// 固定 MessageId：就算 Relay 重送 3 次也用同一個 UUID</span>
+        OccurredAtUtc = now,          <span class="tok-cmt">// 固定產生時間：重試時不可覆寫此時間</span>
+        EventType = <span class="tok-str">"OrderCreated"</span>,
+        Payload = JsonSerializer.Serialize(<span class="tok-kw">new</span> { order.Id, dto.ProductId, dto.Quantity })
+    });
+
+    <span class="tok-kw">var</span> responseJson = JsonSerializer.Serialize(<span class="tok-kw">new</span> { order.Id });
+    db.IdempotencyRecords.Add(<span class="tok-kw">new</span> IdempotencyRecord
+    {
+        Key = idempotencyKey,         <span class="tok-cmt">// 資料表必須建立 UNIQUE INDEX</span>
+        StatusCode = StatusCodes.Status201Created,
+        ResponseBody = responseJson,
+        CreatedAtUtc = now
+    });
+
+    <span class="tok-kw">await</span> db.SaveChangesAsync();
+    <span class="tok-kw">await</span> tx.CommitAsync(); <span class="tok-cmt">// SIGKILL 發生在這之前會全數 Rollback；之後則必達 Queue</span>
+
+    <span class="tok-kw">return</span> Results.Content(responseJson, <span class="tok-str">"application/json"</span>, statusCode: StatusCodes.Status201Created);
+});</code></pre>
+            </div>
+          </div>
+
+          <!-- Tab 2: Consumer -->
+          <div id="code-panel-consumer" class="code-panel" hidden>
+            <div class="code-panel__bar">
+              <span>OrderCreatedConsumer.cs — Timestamp 過期檢查 + Inbox 原子去重</span>
+              <button type="button" class="code-copy-btn" id="btn-copy-consumer" data-copy-target="code-src-consumer">複製程式碼</button>
+            </div>
+            <div class="code-panel__body">
+<pre id="code-src-consumer"><code><span class="tok-kw">public async</span> Task&lt;ConsumeResult&gt; <span class="tok-fn">HandleAsync</span>(QueueEnvelope msg, CancellationToken ct)
+{
+    <span class="tok-cmt">// 1. 檢查契約時限：先查是否已經處理過</span>
+    <span class="tok-kw">var</span> alreadyProcessed = <span class="tok-kw">await</span> _db.InboxMessages
+        .AsNoTracking()
+        .AnyAsync(x =&gt; x.MessageId == msg.MessageId, ct);
+
+    <span class="tok-kw">if</span> (alreadyProcessed)
+        <span class="tok-kw">return</span> ConsumeResult.AckDuplicate; <span class="tok-cmt">// 確定重複，直接略過並 ACK</span>
+
+    <span class="tok-cmt">// 2. 查無 UUID 且 Timestamp 超過 Inbox 保留期（7 天）→ 進入「無法確認盲區」</span>
+    <span class="tok-kw">if</span> (DateTime.UtcNow - msg.OccurredAtUtc &gt; TimeSpan.FromDays(<span class="tok-num">7</span>))
+    {
+        _logger.LogWarning(<span class="tok-str">"Expired message {MessageId} routed to DLQ."</span>, msg.MessageId);
+        <span class="tok-kw">return</span> ConsumeResult.DeadLetter; <span class="tok-cmt">// 不盲目執行，進 DLQ 查證或改查永久業務表</span>
+    }
+
+    <span class="tok-cmt">// 3. 單一本地 Transaction：寫入 Inbox + 執行下游業務寫入</span>
+    <span class="tok-kw">await using var</span> tx = <span class="tok-kw">await</span> _db.Database.BeginTransactionAsync(ct);
+    <span class="tok-kw">try</span>
+    {
+        _db.InboxMessages.Add(<span class="tok-kw">new</span> InboxMessage
+        {
+            MessageId = msg.MessageId,  <span class="tok-cmt">// UNIQUE INDEX 擋下併發重複</span>
+            ProcessedAtUtc = DateTime.UtcNow
+        });
+
+        _db.Shipments.Add(<span class="tok-kw">new</span> Shipment
+        {
+            Id = Guid.NewGuid(),
+            OrderId = msg.OrderId       <span class="tok-cmt">// 關鍵業務再加 UNIQUE(OrderId) 作永久防線</span>
+        });
+
+        <span class="tok-kw">await</span> _db.SaveChangesAsync(ct);
+        <span class="tok-kw">await</span> tx.CommitAsync(ct);
+        <span class="tok-kw">return</span> ConsumeResult.Ack;
+    }
+    <span class="tok-kw">catch</span> (DbUpdateException ex) <span class="tok-kw">when</span> (IsUniqueViolation(ex))
+    {
+        <span class="tok-kw">await</span> tx.RollbackAsync(ct);
+        <span class="tok-kw">return</span> ConsumeResult.AckDuplicate;
+    }
+}</code></pre>
+            </div>
+          </div>
+
+          <!-- Tab 3: Libraries -->
+          <div id="code-panel-libraries" class="table-wrap" hidden>
+            <table class="ref-table">
+              <thead>
+                <tr>
+                  <th>.NET 套件</th>
+                  <th>授權模式</th>
+                  <th>Outbox / Inbox 完整度</th>
+                  <th>實務選型備忘</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Wolverine</strong><br /><code>WolverineFx</code></td>
+                  <td><span class="tag tag--ok">MIT 免費開源</span></td>
+                  <td>Outbox 與 Inbox 皆可與 EF Core 綁在同一個 Transaction</td>
+                  <td>目前開源首選。內建 Transactional Middleware、<code>SKIP LOCKED</code>、多租戶支援與低配置開銷，可同時取代 MediatR。</td>
+                </tr>
+                <tr>
+                  <td><strong>DotNetCore.CAP</strong></td>
+                  <td><span class="tag tag--ok">MIT 免費開源</span></td>
+                  <td>Outbox 完整；<br />⚠️ <strong>下游 <code>cap.received</code> 需注意</strong></td>
+                  <td>內建類似 Hangfire 的 Web Dashboard 可一鍵查看失敗訊息與重送。但 <code>cap.received</code> 預設未與你的業務 DB 綁同一 Transaction，關鍵業務仍須靠天然 Unique 鍵或自行包 TX。</td>
+                </tr>
+                <tr>
+                  <td><strong>MassTransit</strong></td>
+                  <td><span class="tag tag--warn">v9 起商業付費</span><br /><small>v8 為 Apache 2.0（支援至 2026 年底）</small></td>
+                  <td>EF Core / MongoDB Bus Outbox + Consumer Inbox 非常成熟</td>
+                  <td>文件與社群案例極豐富，內建 <code>DuplicateDetectionWindow</code> 與清理排程。新專案若欲升級 v9 須先確認商業授權費用（年營收 &lt; $1M 美元組織可申請免費無支援授權）。</td>
+                </tr>
+                <tr>
+                  <td><strong>NServiceBus</strong></td>
+                  <td><span class="tag">商業付費</span></td>
+                  <td>企業級完整支援</td>
+                  <td>老牌企業解決方案，提供完整監控工具鏈與 SLA，適合大型組織與合規要求高的環境。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="site-footer-mount"></div>
+
+  <script src="../../data/patterns.js"></script>
+  <script src="../../shared/layout.js"></script>
+  <script src="./simulator.js"></script>
+</body>
+</html>
