@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-ka-accent="teal">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,102 +8,103 @@
     name="description"
     content="互動動畫解析 Transactional Outbox &amp; Inbox 模式：如何解決容器化 API 遭遇 SIGKILL 的雙寫難題、如何設計前端 UUID 與時間契約，以及過期去重盲區的完整應對策略。"
   />
+  <script>try{var t=localStorage.getItem('ka-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.dataset.theme='dark';}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="../../shared/theme.css" />
+  <link rel="stylesheet" href="https://beexify.github.io/framework/v1/framework.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body data-base-path="../.." data-pattern-slug="outbox-inbox">
-  <div id="site-header-mount"></div>
+<body data-ka-base="../.." data-ka-page="outbox-inbox">
+  <div id="ka-header-mount"></div>
 
   <main>
     <!-- Hero -->
-    <section class="pattern-hero">
-      <div class="container">
-        <div class="pattern-hero__meta">
-          <span class="tag tag--accent">分散式交易與一致性</span>
-          <span class="tag">分散式實務核心</span>
-          <span class="tag">At-Least-Once + Idempotency</span>
+    <section class="ka-hero">
+      <div class="ka-container">
+        <div class="ka-meta-row">
+          <span class="ka-tag ka-tag--accent">分散式交易與一致性</span>
+          <span class="ka-tag">分散式實務核心</span>
+          <span class="ka-tag">At-Least-Once + Idempotency</span>
         </div>
         <h1>Transactional Outbox &amp; Inbox</h1>
-        <div class="pattern-hero__subtitle">發件箱與收件箱模式：容器化 API 面對突然中斷的資料一致性防線</div>
-        <p class="pattern-hero__lead">
+        <div class="ka-hero__subtitle">發件箱與收件箱模式：容器化 API 面對突然中斷的資料一致性防線</div>
+        <p class="ka-lead" style="margin-bottom: 1.35rem;">
           在 Kubernetes 或 Docker 環境裡，<strong>Graceful Shutdown（優雅關閉）</strong>只能涵蓋正常發版或縮容；遇到 OOMKilled、節點斷電或強制 <code>SIGKILL</code> 時，任何關閉勾子都不會執行。當你的 API 需要同時「寫入資料庫」又「發送 Message Queue」，兩者之間沒有跨系統原子性——這就是著名的<strong>雙寫難題（Dual-Write Problem）</strong>。
         </p>
-        <div class="formula-banner" role="note">
-          <span class="formula-banner__label">核心公式</span>
+        <div class="ka-formula" role="note">
+          <span class="ka-formula__label">核心公式</span>
           <span>「恰好一次」的業務效果 ＝ Outbox（保證 At-Least-Once 絕不漏發）＋ Inbox（保證重複收到絕不重複做）</span>
         </div>
       </div>
     </section>
 
     <!-- Main Layout with Sticky TOC -->
-    <div class="container page-layout">
-      <aside class="toc-sidebar" aria-label="章節導覽">
-        <div class="toc-sidebar__title">本頁導覽</div>
-        <ul class="toc-list" id="page-toc-list">
-          <li><a class="toc-link is-active" href="#sec-simulator" id="toc-simulator">1. 互動動畫模擬器</a></li>
-          <li><a class="toc-link" href="#sec-solves" id="toc-solves">2. 可以解決什麼問題</a></li>
-          <li><a class="toc-link" href="#sec-limitations" id="toc-limitations">3. 不能解決與必考量的點</a></li>
-          <li><a class="toc-link" href="#sec-contract" id="toc-contract">4. 時間契約與 .NET 實戰</a></li>
+    <div class="ka-container ka-page-layout">
+      <aside class="ka-toc" data-ka-toc aria-label="章節導覽">
+        <div class="ka-toc__title">本頁導覽</div>
+        <ul class="ka-toc__list" id="page-toc-list">
+          <li><a class="ka-toc__link is-active" href="#sec-simulator" id="toc-simulator">1. 互動動畫模擬器</a></li>
+          <li><a class="ka-toc__link" href="#sec-solves" id="toc-solves">2. 可以解決什麼問題</a></li>
+          <li><a class="ka-toc__link" href="#sec-limitations" id="toc-limitations">3. 不能解決與必考量的點</a></li>
+          <li><a class="ka-toc__link" href="#sec-contract" id="toc-contract">4. 時間契約與 .NET 實戰</a></li>
         </ul>
       </aside>
 
-      <div class="content-column">
+      <div class="ka-content-col">
         <!-- Section 1: Interactive Simulator -->
         <section id="sec-simulator" aria-labelledby="heading-simulator">
-          <div class="section-heading">
-            <span class="eyebrow">01 / Interactive Architecture Simulator</span>
+          <div class="ka-section-head">
+            <span class="ka-eyebrow">01 / Interactive Architecture Simulator</span>
             <h2 id="heading-simulator">互動架構動畫模擬器</h2>
             <p>切換以下 6 種情境，觀察沒有 Outbox 時的災難現場，以及 Outbox + Inbox 如何把「跨系統故障」收斂為「單一資料庫的本地原子性」。</p>
           </div>
 
-          <div class="surface-card simulator-shell">
-            <div class="scenario-tabs" id="scenario-tabs" role="tablist" aria-label="選擇模擬情境">
-              <button type="button" class="scenario-tab" id="scenario-btn-lost-message" data-scenario="lost-message" role="tab">
-                <span class="scenario-tab__type scenario-tab__type--bad">❌ 反例 1 · 無 Outbox</span>
-                <span class="scenario-tab__name">DB 成功後掛掉 → 漏發訊息</span>
+          <div class="ka-card simulator-shell">
+            <div class="ka-scenario-tabs" id="scenario-tabs" role="tablist" aria-label="選擇模擬情境">
+              <button type="button" class="ka-scenario-tab" id="scenario-btn-lost-message" data-scenario="lost-message" role="tab">
+                <span class="ka-scenario-tab__type ka-scenario-tab__type--bad">❌ 反例 1 · 無 Outbox</span>
+                <span class="ka-scenario-tab__name">DB 成功後掛掉 → 漏發訊息</span>
               </button>
-              <button type="button" class="scenario-tab" id="scenario-btn-ghost-event" data-scenario="ghost-event" role="tab">
-                <span class="scenario-tab__type scenario-tab__type--bad">❌ 反例 2 · 無 Outbox</span>
-                <span class="scenario-tab__name">先送 Queue 後失敗 → 幽靈事件</span>
+              <button type="button" class="ka-scenario-tab" id="scenario-btn-ghost-event" data-scenario="ghost-event" role="tab">
+                <span class="ka-scenario-tab__type ka-scenario-tab__type--bad">❌ 反例 2 · 無 Outbox</span>
+                <span class="ka-scenario-tab__name">先送 Queue 後失敗 → 幽靈事件</span>
               </button>
-              <button type="button" class="scenario-tab is-active" id="scenario-btn-happy-path" data-scenario="happy-path" role="tab">
-                <span class="scenario-tab__type scenario-tab__type--good">✅ 正解 3 · 完整閉環</span>
-                <span class="scenario-tab__name">Outbox + Inbox 正常完整流程</span>
+              <button type="button" class="ka-scenario-tab is-active" id="scenario-btn-happy-path" data-scenario="happy-path" role="tab">
+                <span class="ka-scenario-tab__type ka-scenario-tab__type--good">✅ 正解 3 · 完整閉環</span>
+                <span class="ka-scenario-tab__name">Outbox + Inbox 正常完整流程</span>
               </button>
-              <button type="button" class="scenario-tab" id="scenario-btn-relay-crash" data-scenario="relay-crash" role="tab">
-                <span class="scenario-tab__type scenario-tab__type--good">⚡ 故障恢復 4 · 上游重送</span>
-                <span class="scenario-tab__name">Relay 回寫前 SIGKILL → 重複被擋下</span>
+              <button type="button" class="ka-scenario-tab" id="scenario-btn-relay-crash" data-scenario="relay-crash" role="tab">
+                <span class="ka-scenario-tab__type ka-scenario-tab__type--good">⚡ 故障恢復 4 · 上游重送</span>
+                <span class="ka-scenario-tab__name">Relay 回寫前 SIGKILL → 重複被擋下</span>
               </button>
-              <button type="button" class="scenario-tab" id="scenario-btn-consumer-crash" data-scenario="consumer-crash" role="tab">
-                <span class="scenario-tab__type scenario-tab__type--good">⚡ 故障恢復 5 · 下游重派</span>
-                <span class="scenario-tab__name">Consumer ACK 前 SIGKILL → Inbox 冪等</span>
+              <button type="button" class="ka-scenario-tab" id="scenario-btn-consumer-crash" data-scenario="consumer-crash" role="tab">
+                <span class="ka-scenario-tab__type ka-scenario-tab__type--good">⚡ 故障恢復 5 · 下游重派</span>
+                <span class="ka-scenario-tab__name">Consumer ACK 前 SIGKILL → Inbox 冪等</span>
               </button>
-              <button type="button" class="scenario-tab" id="scenario-btn-expired-blindspot" data-scenario="expired-blindspot" role="tab">
-                <span class="scenario-tab__type scenario-tab__type--warn">⚠️ 邊界警示 6 · 過期盲區</span>
-                <span class="scenario-tab__name">超過 Inbox 清除時限 → 攔截進 DLQ</span>
+              <button type="button" class="ka-scenario-tab" id="scenario-btn-expired-blindspot" data-scenario="expired-blindspot" role="tab">
+                <span class="ka-scenario-tab__type ka-scenario-tab__type--warn">⚠️ 邊界警示 6 · 過期盲區</span>
+                <span class="ka-scenario-tab__name">超過 Inbox 清除時限 → 攔截進 DLQ</span>
               </button>
             </div>
 
-            <!-- Controls -->
-            <div class="sim-controls">
-              <div class="sim-controls__buttons">
-                <button type="button" class="btn btn--primary btn--sm" id="btn-play">▶ 自動播放</button>
-                <button type="button" class="btn btn--sm" id="btn-prev">← 上一步</button>
-                <button type="button" class="btn btn--sm" id="btn-next">下一步 →</button>
-                <button type="button" class="btn btn--sm" id="btn-reset">↺ 重設</button>
+            <!-- Controls (Managed by KA.createPlaybackController) -->
+            <div class="ka-playback" id="sim-playback-bar">
+              <div class="ka-playback__actions">
+                <button type="button" class="ka-btn ka-btn--primary ka-btn--sm" id="btn-play" data-ka-play>▶ 自動播放</button>
+                <button type="button" class="ka-btn ka-btn--sm" id="btn-prev" data-ka-prev>← 上一步</button>
+                <button type="button" class="ka-btn ka-btn--sm" id="btn-next" data-ka-next>下一步 →</button>
+                <button type="button" class="ka-btn ka-btn--sm" id="btn-reset" data-ka-reset>↺ 重設</button>
               </div>
-              <div class="sim-controls__right">
-                <div class="step-dots" id="step-dots-container" aria-label="步驟進度"></div>
-                <div class="speed-group" role="group" aria-label="播放速度">
-                  <button type="button" class="speed-btn" id="btn-speed-075" data-speed="0.75">0.75x</button>
-                  <button type="button" class="speed-btn is-active" id="btn-speed-1" data-speed="1">1x</button>
-                  <button type="button" class="speed-btn" id="btn-speed-15" data-speed="1.5">1.5x</button>
+              <div class="ka-playback__meta">
+                <div class="ka-playback__dots" id="step-dots-container" data-ka-dots aria-label="步驟進度"></div>
+                <div class="ka-speed-group" role="group" aria-label="播放速度">
+                  <button type="button" class="ka-speed-btn" id="btn-speed-075" data-ka-speed="0.75">0.75x</button>
+                  <button type="button" class="ka-speed-btn is-active" id="btn-speed-1" data-ka-speed="1">1x</button>
+                  <button type="button" class="ka-speed-btn" id="btn-speed-15" data-ka-speed="1.5">1.5x</button>
                 </div>
               </div>
             </div>
@@ -240,30 +241,30 @@
             </div>
 
             <!-- Live Narrative Card -->
-            <div class="sim-narrative" id="sim-narrative">
-              <div class="sim-narrative__head">
-                <div class="sim-narrative__title-wrap">
-                  <span class="sim-narrative__step" id="narrative-step-badge">STEP 1 / 6</span>
-                  <span class="sim-narrative__title" id="narrative-title">準備模擬</span>
+            <div class="ka-narrative" id="sim-narrative">
+              <div class="ka-narrative__head">
+                <div class="ka-narrative__title-wrap">
+                  <span class="ka-narrative__step" id="narrative-step-badge">STEP 1 / 6</span>
+                  <span class="ka-narrative__title" id="narrative-title">準備模擬</span>
                 </div>
-                <span class="tag" id="narrative-consistency-badge">資料狀態</span>
+                <span class="ka-tag" id="narrative-consistency-badge">資料狀態</span>
               </div>
-              <p class="sim-narrative__desc" id="narrative-desc"></p>
-              <div class="sim-narrative__impact" id="narrative-impact"></div>
+              <p class="ka-narrative__desc" id="narrative-desc"></p>
+              <div class="ka-narrative__impact" id="narrative-impact"></div>
             </div>
           </div>
         </section>
 
         <!-- Section 2: What It Solves -->
         <section id="sec-solves" aria-labelledby="heading-solves">
-          <div class="section-heading">
-            <span class="eyebrow">02 / What Problems It Solves</span>
+          <div class="ka-section-head">
+            <span class="ka-eyebrow">02 / What Problems It Solves</span>
             <h2 id="heading-solves">Outbox &amp; Inbox 可以解決什麼問題？</h2>
             <p>把跨系統的「不可靠邊界」收斂進單一資料庫的 ACID Transaction，解決容器化微服務最棘手的五件事。</p>
           </div>
 
-          <div class="solve-grid">
-            <article class="surface-card solve-card">
+          <div class="ka-grid-2">
+            <article class="ka-card solve-card">
               <div class="solve-card__num">SOLVES 01</div>
               <h3>消滅雙寫不一致（漏發與幽靈事件）</h3>
               <p>
@@ -271,7 +272,7 @@
               </p>
             </article>
 
-            <article class="surface-card solve-card">
+            <article class="ka-card solve-card">
               <div class="solve-card__num">SOLVES 02</div>
               <h3>扛住容器無預警 SIGKILL / OOM</h3>
               <p>
@@ -279,7 +280,7 @@
               </p>
             </article>
 
-            <article class="surface-card solve-card">
+            <article class="ka-card solve-card">
               <div class="solve-card__num">SOLVES 03</div>
               <h3>達成業務層的「恰好一次（Exactly-Once Effect）」</h3>
               <p>
@@ -287,7 +288,7 @@
               </p>
             </article>
 
-            <article class="surface-card solve-card">
+            <article class="ka-card solve-card">
               <div class="solve-card__num">SOLVES 04</div>
               <h3>解耦上游 API 與 Queue 可用性</h3>
               <p>
@@ -295,22 +296,22 @@
               </p>
             </article>
 
-            <article class="surface-card solve-card solve-card--wide">
+            <article class="ka-card solve-card solve-card--wide">
               <div class="solve-card__num">SOLVES 05 / End-to-End Frontend UUID</div>
               <h3>結合前端 Idempotency-Key，形成從瀏覽器到下游的端到端防線</h3>
               <p>
                 當容器剛好在「DB 已 Commit、HTTP 回應尚未送回」時死亡，後端無法分辨重試是「連點重複」還是「真的要下第二筆」。因此最安全的起點是<strong>由前端在初始化操作時就固定一個 UUID</strong>，並與後端共享同一條規則：
               </p>
               <div class="frontend-rules">
-                <div class="frontend-rule">
+                <div class="ka-inset frontend-rule">
                   <strong>1. 進入頁面前就產生 UUID</strong>
                   切勿寫在按鈕 <code>onClick</code> 裡每次點擊重新 <code>crypto.randomUUID()</code>，否則連點或失敗重按都會失去冪等保護。
                 </div>
-                <div class="frontend-rule">
+                <div class="ka-inset frontend-rule">
                   <strong>2. 暫時失敗必須保留同一個 UUID</strong>
                   遇到 Timeout、斷線、<code>502 / 503 / 504</code> 或容器重啟時，重試必須帶同一個 <code>Idempotency-Key</code>。
                 </div>
-                <div class="frontend-rule">
+                <div class="ka-inset frontend-rule">
                   <strong>3. 開啟新單或改單時換新 UUID</strong>
                   上一筆明確成功（<code>200/201</code>），或收到 <code>400/422</code> 後修改了 Payload 內容，才產生新 UUID（高風險結帳可更進一步先建 Draft 訂單取固定 <code>OrderId</code>）。
                 </div>
@@ -321,28 +322,28 @@
 
         <!-- Section 3: What It CANNOT Solve + Interactive Blind-Spot Sandbox -->
         <section id="sec-limitations" aria-labelledby="heading-limitations">
-          <div class="section-heading">
-            <span class="eyebrow">03 / Limitations &amp; Critical Blind Spots</span>
+          <div class="ka-section-head">
+            <span class="ka-eyebrow">03 / Limitations &amp; Critical Blind Spots</span>
             <h2 id="heading-limitations">不可以解決什麼問題？與必須思考的工程盲區</h2>
             <p>Outbox &amp; Inbox 並不是銀彈。當 Consumer 無法永久保留所有 <code>Inbox</code> 紀錄，或副作用發生在資料庫之外時，你必須明確設計對應的補償與攔截規則。</p>
           </div>
 
           <!-- Interactive 2x2 Blind-Spot Sandbox -->
-          <div class="surface-card sandbox-panel" aria-labelledby="sandbox-title">
-            <span class="eyebrow">Interactive 2×2 Deduplication Sandbox</span>
+          <div class="ka-card sandbox-panel" aria-labelledby="sandbox-title">
+            <span class="ka-eyebrow">Interactive 2×2 Deduplication Sandbox</span>
             <h3 id="sandbox-title" style="margin-bottom: 0.35rem;">去重盲區互動沙盒：當 Consumer 定期清理 Inbox 時會發生什麼事？</h3>
-            <p style="color: var(--ink-secondary); font-size: 0.93rem; margin-bottom: 1rem;">
+            <p style="color: var(--ka-ink-2); font-size: 0.93rem; margin-bottom: 1rem;">
               假設我們約定 <strong>Producer 最多重試 3 天</strong>、<strong>Consumer Inbox 保留 7 天後清除</strong>。請調整下方訊息的「產生時間（Timestamp）」與「Inbox 是否找得到 UUID」，觀察 2×2 判定表的變化：
             </p>
 
-            <div class="sandbox-controls">
+            <div class="ka-inset sandbox-controls">
               <div>
                 <span class="sandbox-control-group__label">1. 選擇訊息的原始產生時間（OccurredAtUtc）</span>
-                <div class="segmented-row" role="group" aria-label="選擇訊息時間">
-                  <button type="button" class="seg-btn is-active" id="ts-opt-1h" data-age="1h">1 小時前</button>
-                  <button type="button" class="seg-btn" id="ts-opt-2d" data-age="2d">2 天前</button>
-                  <button type="button" class="seg-btn" id="ts-opt-5d" data-age="5d">5 天前</button>
-                  <button type="button" class="seg-btn" id="ts-opt-10d" data-age="10d">10 天前（已過期）</button>
+                <div class="ka-segmented" role="group" aria-label="選擇訊息時間">
+                  <button type="button" class="ka-segmented__btn is-active" id="ts-opt-1h" data-age="1h">1 小時前</button>
+                  <button type="button" class="ka-segmented__btn" id="ts-opt-2d" data-age="2d">2 天前</button>
+                  <button type="button" class="ka-segmented__btn" id="ts-opt-5d" data-age="5d">5 天前</button>
+                  <button type="button" class="ka-segmented__btn" id="ts-opt-10d" data-age="10d">10 天前（已過期）</button>
                 </div>
                 <div class="retention-meter" aria-hidden="true">
                   <div class="retention-bar">
@@ -360,11 +361,11 @@
 
               <div>
                 <span class="sandbox-control-group__label">2. 查詢 Consumer Inbox 表結果</span>
-                <div class="segmented-row" role="group" aria-label="Inbox 查詢結果">
-                  <button type="button" class="seg-btn is-active" id="uuid-opt-missing" data-found="false">UUID 不在 Inbox 裡</button>
-                  <button type="button" class="seg-btn" id="uuid-opt-found" data-found="true">UUID 已存在 Inbox 中</button>
+                <div class="ka-segmented" role="group" aria-label="Inbox 查詢結果">
+                  <button type="button" class="ka-segmented__btn is-active" id="uuid-opt-missing" data-found="false">UUID 不在 Inbox 裡</button>
+                  <button type="button" class="ka-segmented__btn" id="uuid-opt-found" data-found="true">UUID 已存在 Inbox 中</button>
                 </div>
-                <p style="margin: 0.7rem 0 0; font-size: 0.82rem; color: var(--ink-secondary);">
+                <p style="margin: 0.7rem 0 0; font-size: 0.82rem; color: var(--ka-ink-2);">
                   試試把時間切到 <strong>「10 天前」</strong> 並選擇 <strong>「UUID 不在 Inbox 裡」</strong>，看看為什麼會進入無法判定的盲區。
                 </p>
               </div>
@@ -378,7 +379,7 @@
 
               <div class="matrix-row-head">
                 <span>在保留期內</span>
-                <span style="font-family: var(--font-mono); font-size: 0.73rem; color: var(--ok);">≤ 7 天（紀錄保證還在）</span>
+                <span style="font-family: var(--ka-font-mono); font-size: 0.73rem; color: var(--ka-ok);">≤ 7 天（紀錄保證還在）</span>
               </div>
               <div class="matrix-cell cell-dup" id="quadrant-in-found">
                 <div class="matrix-cell__title">✅ 確定重複</div>
@@ -391,7 +392,7 @@
 
               <div class="matrix-row-head">
                 <span>超過清除時間</span>
-                <span style="font-family: var(--font-mono); font-size: 0.73rem; color: var(--warn);">&gt; 7 天（紀錄可能已清）</span>
+                <span style="font-family: var(--ka-font-mono); font-size: 0.73rem; color: var(--ka-warn);">&gt; 7 天（紀錄可能已清）</span>
               </div>
               <div class="matrix-cell cell-dup" id="quadrant-out-found">
                 <div class="matrix-cell__title">✅ 確定重複（尚未清到）</div>
@@ -417,12 +418,12 @@
               <button type="button" class="strategy-btn" id="strategy-btn-drop" data-strategy="drop" role="tab">3. 過期直接丟棄（Drop）</button>
               <button type="button" class="strategy-btn" id="strategy-btn-overwrite" data-strategy="overwrite" role="tab">4. 搭配 Version 安全覆蓋</button>
             </div>
-            <div class="strategy-detail" id="strategy-detail-panel"></div>
+            <div class="ka-inset strategy-detail" id="strategy-detail-panel"></div>
           </div>
 
           <!-- Other Non-Goals & Pitfalls -->
-          <div class="pitfalls-grid">
-            <article class="surface-card pitfall-card">
+          <div class="ka-grid-2">
+            <article class="ka-card pitfall-card">
               <div class="pitfall-card__tag">CANNOT SOLVE 01 · 外部副作用</div>
               <h3>無法保護「無 DB Transaction」的外部動作</h3>
               <p>
@@ -433,7 +434,7 @@
               </div>
             </article>
 
-            <article class="surface-card pitfall-card">
+            <article class="ka-card pitfall-card">
               <div class="pitfall-card__tag">CANNOT SOLVE 02 · 即時強一致性</div>
               <h3>只保證「最終一致性」，不保證「立即可見」</h3>
               <p>
@@ -444,7 +445,7 @@
               </div>
             </article>
 
-            <article class="surface-card pitfall-card">
+            <article class="ka-card pitfall-card">
               <div class="pitfall-card__tag">PITFALL 03 · 併發與亂序</div>
               <h3>多台 Pod 同時搶掃 Outbox 與事件亂序</h3>
               <p>
@@ -455,7 +456,7 @@
               </div>
             </article>
 
-            <article class="surface-card pitfall-card">
+            <article class="ka-card pitfall-card">
               <div class="pitfall-card__tag">PITFALL 04 · 表膨脹與清理效能</div>
               <h3>大量 DELETE 導致鎖表與 WAL 爆衝</h3>
               <p>
@@ -470,13 +471,13 @@
 
         <!-- Section 4: Time Contract & .NET Reference -->
         <section id="sec-contract" aria-labelledby="heading-contract">
-          <div class="section-heading">
-            <span class="eyebrow">04 / Time Contract &amp; .NET Implementation</span>
+          <div class="ka-section-head">
+            <span class="ka-eyebrow">04 / Time Contract &amp; .NET Implementation</span>
             <h2 id="heading-contract">有界去重時間契約與 .NET 實戰參考</h2>
             <p>只有當 Producer 的最大重試期限嚴格小於 Consumer Inbox 保留期，並搭配過期拒收檢查，短期去重才能在正常視窗內達到 100% 安全。</p>
           </div>
 
-          <div class="surface-card contract-card">
+          <div class="ka-card contract-card">
             <div class="contract-formula">
               Producer 最大重試時限（例：3 天） &lt; Consumer Inbox 保留時間（例：7 天，含 DLQ 人工處理緩衝）
             </div>
@@ -496,19 +497,19 @@
             </div>
           </div>
 
-          <div class="code-tabs" role="tablist" aria-label="程式碼與套件比較切換">
-            <button type="button" class="code-tab-btn is-active" id="code-tab-producer" data-tab="producer" role="tab">Producer 原子寫入（EF Core）</button>
-            <button type="button" class="code-tab-btn" id="code-tab-consumer" data-tab="consumer" role="tab">Consumer 原子去重（Inbox + Timestamp）</button>
-            <button type="button" class="code-tab-btn" id="code-tab-libraries" data-tab="libraries" role="tab">.NET 成熟套件選型</button>
+          <div class="ka-tabs" data-ka-tabs role="tablist" aria-label="程式碼與套件比較切換">
+            <button type="button" class="ka-tab is-active" id="code-tab-producer" data-ka-tab="producer" aria-controls="code-panel-producer" role="tab">Producer 原子寫入（EF Core）</button>
+            <button type="button" class="ka-tab" id="code-tab-consumer" data-ka-tab="consumer" aria-controls="code-panel-consumer" role="tab">Consumer 原子去重（Inbox + Timestamp）</button>
+            <button type="button" class="ka-tab" id="code-tab-libraries" data-ka-tab="libraries" aria-controls="code-panel-libraries" role="tab">.NET 成熟套件選型</button>
           </div>
 
           <!-- Tab 1: Producer -->
-          <div id="code-panel-producer" class="code-panel">
-            <div class="code-panel__bar">
-              <span>ProducerEndpoint.cs — 單一 DB Transaction 綁定 Idempotency + Orders + Outbox</span>
-              <button type="button" class="code-copy-btn" id="btn-copy-producer" data-copy-target="code-src-producer">複製程式碼</button>
+          <div id="code-panel-producer" class="ka-code" data-ka-copy>
+            <div class="ka-code__bar">
+              <span class="ka-code__title">ProducerEndpoint.cs — 單一 DB Transaction 綁定 Idempotency + Orders + Outbox</span>
+              <button type="button" class="ka-code__copy" id="btn-copy-producer" data-ka-copy-target="code-src-producer">複製程式碼</button>
             </div>
-            <div class="code-panel__body">
+            <div class="ka-code__body">
 <pre id="code-src-producer"><code><span class="tok-fn">app.MapPost</span>(<span class="tok-str">"/orders"</span>, <span class="tok-kw">async</span> (HttpRequest req, CreateOrderDto dto, AppDbContext db) =&gt;
 {
     <span class="tok-kw">var</span> idempotencyKey = req.Headers[<span class="tok-str">"Idempotency-Key"</span>].FirstOrDefault();
@@ -556,12 +557,12 @@
           </div>
 
           <!-- Tab 2: Consumer -->
-          <div id="code-panel-consumer" class="code-panel" hidden>
-            <div class="code-panel__bar">
-              <span>OrderCreatedConsumer.cs — Timestamp 過期檢查 + Inbox 原子去重</span>
-              <button type="button" class="code-copy-btn" id="btn-copy-consumer" data-copy-target="code-src-consumer">複製程式碼</button>
+          <div id="code-panel-consumer" class="ka-code" data-ka-copy hidden>
+            <div class="ka-code__bar">
+              <span class="ka-code__title">OrderCreatedConsumer.cs — Timestamp 過期檢查 + Inbox 原子去重</span>
+              <button type="button" class="ka-code__copy" id="btn-copy-consumer" data-ka-copy-target="code-src-consumer">複製程式碼</button>
             </div>
-            <div class="code-panel__body">
+            <div class="ka-code__body">
 <pre id="code-src-consumer"><code><span class="tok-kw">public async</span> Task&lt;ConsumeResult&gt; <span class="tok-fn">HandleAsync</span>(QueueEnvelope msg, CancellationToken ct)
 {
     <span class="tok-cmt">// 1. 檢查契約時限：先查是否已經處理過</span>
@@ -609,8 +610,8 @@
           </div>
 
           <!-- Tab 3: Libraries -->
-          <div id="code-panel-libraries" class="table-wrap" hidden>
-            <table class="ref-table">
+          <div id="code-panel-libraries" class="ka-table-wrap" hidden>
+            <table class="ka-table">
               <thead>
                 <tr>
                   <th>.NET 套件</th>
@@ -622,25 +623,25 @@
               <tbody>
                 <tr>
                   <td><strong>Wolverine</strong><br /><code>WolverineFx</code></td>
-                  <td><span class="tag tag--ok">MIT 免費開源</span></td>
+                  <td><span class="ka-tag ka-tag--ok">MIT 免費開源</span></td>
                   <td>Outbox 與 Inbox 皆可與 EF Core 綁在同一個 Transaction</td>
                   <td>目前開源首選。內建 Transactional Middleware、<code>SKIP LOCKED</code>、多租戶支援與低配置開銷，可同時取代 MediatR。</td>
                 </tr>
                 <tr>
                   <td><strong>DotNetCore.CAP</strong></td>
-                  <td><span class="tag tag--ok">MIT 免費開源</span></td>
+                  <td><span class="ka-tag ka-tag--ok">MIT 免費開源</span></td>
                   <td>Outbox 完整；<br />⚠️ <strong>下游 <code>cap.received</code> 需注意</strong></td>
                   <td>內建類似 Hangfire 的 Web Dashboard 可一鍵查看失敗訊息與重送。但 <code>cap.received</code> 預設未與你的業務 DB 綁同一 Transaction，關鍵業務仍須靠天然 Unique 鍵或自行包 TX。</td>
                 </tr>
                 <tr>
                   <td><strong>MassTransit</strong></td>
-                  <td><span class="tag tag--warn">v9 起商業付費</span><br /><small>v8 為 Apache 2.0（支援至 2026 年底）</small></td>
+                  <td><span class="ka-tag ka-tag--warn">v9 起商業付費</span><br /><small>v8 為 Apache 2.0（支援至 2026 年底）</small></td>
                   <td>EF Core / MongoDB Bus Outbox + Consumer Inbox 非常成熟</td>
                   <td>文件與社群案例極豐富，內建 <code>DuplicateDetectionWindow</code> 與清理排程。新專案若欲升級 v9 須先確認商業授權費用（年營收 &lt; $1M 美元組織可申請免費無支援授權）。</td>
                 </tr>
                 <tr>
                   <td><strong>NServiceBus</strong></td>
-                  <td><span class="tag">商業付費</span></td>
+                  <td><span class="ka-tag">商業付費</span></td>
                   <td>企業級完整支援</td>
                   <td>老牌企業解決方案，提供完整監控工具鏈與 SLA，適合大型組織與合規要求高的環境。</td>
                 </tr>
@@ -652,10 +653,13 @@
     </div>
   </main>
 
-  <div id="site-footer-mount"></div>
+  <div id="ka-pager-mount"></div>
+  <div id="ka-footer-mount"></div>
 
   <script src="../../data/patterns.js"></script>
-  <script src="../../shared/layout.js"></script>
+  <script src="../../site.config.js"></script>
+  <script src="https://beexify.github.io/framework/v1/registry.js"></script>
+  <script src="https://beexify.github.io/framework/v1/ka.js"></script>
   <script src="./simulator.js"></script>
 </body>
 </html>
