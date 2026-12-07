@@ -157,28 +157,12 @@
 
   <main>
     <section class="ka-hero">
-      <div class="ka-container ka-hero__grid">
-        <div>
-          <span class="ka-eyebrow">Architecture &amp; Distributed Systems</span>
-          <h1>設計模式互動圖解手冊</h1>
-          <p class="ka-lead">
-            用「會動的系統圖、故障注入模擬與明確的適用邊界」，拆解容器化微服務與後端工程中最關鍵的架構模式。不只看懂標準流程，更要看清當容器被 <code>SIGKILL</code> 中斷、網路超時、或重試過期時會發生什麼事。
-          </p>
-        </div>
-        <aside class="ka-hero__stats" aria-label="手冊架構資訊">
-          <div class="ka-hero__stat-row">
-            <span>已收錄模式</span>
-            <span class="ka-hero__stat-val" id="hero-pattern-total">1 個</span>
-          </div>
-          <div class="ka-hero__stat-row">
-            <span>註冊架構</span>
-            <span class="ka-hero__stat-val">data/patterns.js</span>
-          </div>
-          <div class="ka-hero__stat-row">
-            <span>統一框架</span>
-            <span class="ka-hero__stat-val">Knowledge Atlas v1</span>
-          </div>
-        </aside>
+      <div class="ka-container">
+        <span class="ka-eyebrow">Architecture &amp; Distributed Systems</span>
+        <h1>設計模式互動圖解手冊</h1>
+        <p class="ka-lead">
+          用「會動的系統圖、故障注入模擬與明確的適用邊界」，拆解容器化微服務與後端工程中最關鍵的架構模式。不只看懂標準流程，更要看清當容器被 <code>SIGKILL</code> 中斷、網路超時、或重試過期時會發生什麼事。
+        </p>
       </div>
     </section>
 
@@ -328,10 +312,6 @@
         var patterns = window.DESIGN_PATTERNS || [];
         var grid = document.getElementById('pattern-catalog-grid');
         var countEl = document.getElementById('pattern-count');
-        var totalEl = document.getElementById('hero-pattern-total');
-        if (totalEl) {
-          totalEl.textContent = patterns.length + ' 個';
-        }
 
         var q = searchQuery.trim().toLowerCase();
         var filtered = patterns.filter(function (p) {
