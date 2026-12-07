@@ -1,6 +1,7 @@
 /**
- * Interactive Simulator, 2x2 Blind-Spot Sandbox, Strategy Picker, and Code Tabs
+ * Interactive Simulator, 2x2 Blind-Spot Sandbox, and Strategy Picker
  * for Transactional Outbox & Inbox Pattern.
+ * Integrates with Knowledge Atlas `KA.createPlaybackController`.
  */
 (function () {
   /* ========================================================================
@@ -549,9 +550,7 @@
 
   var currentScenarioKey = 'happy-path';
   var currentStepIdx = 0;
-  var isPlaying = false;
-  var speedMultiplier = 1;
-  var playTimer = null;
+  var playbackCtrl = null;
 
   /* ========================================================================
      2. Simulator Rendering & SVG / Packet Motion Engine
@@ -662,7 +661,7 @@
     return { sx: cx, sy: sy, ex: cx, ey: ey };
   }
 
-  function animatePacket(packetCfg, instant) {
+  function animatePacket(packetCfg, instant, speedMultiplier) {
     var pkt = document.getElementById('sim-packet');
     var pktLabel = document.getElementById('sim-packet-label');
     var stage = document.getElementById('sim-stage');
@@ -696,7 +695,8 @@
       return;
     }
 
-    var duration = Math.round(780 / speedMultiplier);
+    var speed = speedMultiplier || 1;
+    var duration = Math.round(780 / speed);
     var startTime = performance.now();
 
     function frame(now) {
@@ -736,13 +736,12 @@
     if (tone) el.classList.add('is-' + tone);
   }
 
-  function renderStep() {
+  function renderStep(speedMultiplier, instantPacket) {
     var scenario = SCENARIOS[currentScenarioKey];
     var steps = scenario.steps;
     if (currentStepIdx >= steps.length) currentStepIdx = 0;
     var step = steps[currentStepIdx];
 
-    // Update active node highlights
     ['client', 'producer', 'relay', 'queue', 'consumer'].forEach(function (name) {
       var nodeEl = document.getElementById('node-' + name);
       if (!nodeEl) return;
@@ -758,13 +757,11 @@
       }
     });
 
-    // Update Client
     var s = step.state;
     setStatusPill('status-client', s.client.status, s.client.statusTone);
     document.getElementById('client-uuid-val').textContent = s.client.uuid;
     document.getElementById('client-attempt-val').textContent = s.client.attempt;
 
-    // Update Producer
     setStatusPill('status-producer', s.producer.status, s.producer.statusTone);
     var pTx = document.getElementById('producer-tx-bracket');
     pTx.className = 'tx-bracket ' + (s.producer.txClass || '');
@@ -772,15 +769,12 @@
     renderRows('producer-orders-rows', s.producer.orders, '(尚無訂單)');
     renderRows('producer-outbox-rows', s.producer.outbox, '(尚無待發事件)');
 
-    // Update Relay
     setStatusPill('status-relay', s.relay.status, s.relay.statusTone);
     document.getElementById('relay-state-box').textContent = s.relay.text;
 
-    // Update Queue
     setStatusPill('status-queue', s.queue.status, s.queue.statusTone);
     document.getElementById('queue-slot-box').textContent = s.queue.text;
 
-    // Update Consumer
     setStatusPill('status-consumer', s.consumer.status, s.consumer.statusTone);
     var cTx = document.getElementById('consumer-tx-bracket');
     cTx.className = 'tx-bracket ' + (s.consumer.txClass || '');
@@ -793,153 +787,62 @@
     dlqVal.textContent = s.consumer.dlq;
     dlqPill.className = 'dlq-pill' + (s.consumer.dlq && s.consumer.dlq.indexOf('0') !== 0 ? ' is-alert' : '');
 
-    // Narrative card
+    // Narrative card using shared .ka-narrative classes
     var narEl = document.getElementById('sim-narrative');
-    narEl.className = 'sim-narrative';
-    if (step.consistencyTone === 'danger') narEl.classList.add('is-danger');
-    else if (step.consistencyTone === 'warn') narEl.classList.add('is-warn');
-    else if (step.consistencyTone === 'ok') narEl.classList.add('is-ok');
+    narEl.className = 'ka-narrative';
+    if (step.consistencyTone === 'danger') narEl.classList.add('ka-narrative--danger');
+    else if (step.consistencyTone === 'warn') narEl.classList.add('ka-narrative--warn');
+    else if (step.consistencyTone === 'ok') narEl.classList.add('ka-narrative--ok');
 
     document.getElementById('narrative-step-badge').textContent = 'STEP ' + (currentStepIdx + 1) + ' / ' + steps.length;
     document.getElementById('narrative-title').textContent = step.title;
 
     var cBadge = document.getElementById('narrative-consistency-badge');
     cBadge.textContent = step.consistency;
-    cBadge.className = 'tag' + (step.consistencyTone ? ' tag--' + step.consistencyTone : '');
+    cBadge.className = 'ka-tag' + (step.consistencyTone ? ' ka-tag--' + step.consistencyTone : '');
 
     document.getElementById('narrative-desc').textContent = step.desc;
     document.getElementById('narrative-impact').textContent = step.impact;
 
-    // Stepper dots
-    var dotsEl = document.getElementById('step-dots-container');
-    dotsEl.innerHTML = steps.map(function (_, idx) {
-      var cls = 'step-dot';
-      if (idx === currentStepIdx) cls += ' is-active';
-      else if (idx < currentStepIdx) cls += ' is-done';
-      return '<button type="button" class="' + cls + '" data-step-dot="' + idx + '" aria-label="跳至第 ' + (idx + 1) + ' 步"></button>';
-    }).join('');
-
-    dotsEl.querySelectorAll('.step-dot').forEach(function (dot) {
-      dot.addEventListener('click', function () {
-        stopPlayback();
-        currentStepIdx = parseInt(dot.dataset.stepDot, 10);
-        renderStep();
-      });
-    });
-
-    // Buttons state
-    document.getElementById('btn-prev').disabled = currentStepIdx === 0;
-    document.getElementById('btn-next').disabled = currentStepIdx === steps.length - 1;
-
-    // SVG Links & Packet
     drawSvgLinks(step.activeLink, step.linkTone, Boolean(step.bypassRelay));
-    animatePacket(step.packet);
-  }
-
-  function stopPlayback() {
-    isPlaying = false;
-    if (playTimer) {
-      clearTimeout(playTimer);
-      playTimer = null;
-    }
-    var btn = document.getElementById('btn-play');
-    if (btn) btn.textContent = '▶ 自動播放';
-  }
-
-  function scheduleNextTick() {
-    if (!isPlaying) return;
-    var delay = Math.round(2800 / speedMultiplier);
-    playTimer = setTimeout(function () {
-      var steps = SCENARIOS[currentScenarioKey].steps;
-      if (currentStepIdx < steps.length - 1) {
-        currentStepIdx += 1;
-        renderStep();
-        scheduleNextTick();
-      } else {
-        stopPlayback();
-      }
-    }, delay);
-  }
-
-  function togglePlayback() {
-    if (isPlaying) {
-      stopPlayback();
-      return;
-    }
-    var steps = SCENARIOS[currentScenarioKey].steps;
-    if (currentStepIdx >= steps.length - 1) {
-      currentStepIdx = 0;
-      renderStep();
-    }
-    isPlaying = true;
-    document.getElementById('btn-play').textContent = '⏸ 暫停播放';
-    scheduleNextTick();
+    animatePacket(step.packet, Boolean(instantPacket), speedMultiplier);
   }
 
   function initSimulator() {
-    // Scenario tabs
-    document.querySelectorAll('.scenario-tab').forEach(function (tab) {
+    playbackCtrl = window.KA.createPlaybackController({
+      container: '#sim-playback-bar',
+      stepCount: SCENARIOS[currentScenarioKey].steps.length,
+      intervalMs: 2800,
+      onStep: function (idx, meta) {
+        currentStepIdx = idx;
+        renderStep(meta.speed, false);
+      }
+    });
+
+    document.querySelectorAll('.ka-scenario-tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
-        stopPlayback();
         currentScenarioKey = tab.dataset.scenario;
-        currentStepIdx = 0;
-        document.querySelectorAll('.scenario-tab').forEach(function (t) {
+        document.querySelectorAll('.ka-scenario-tab').forEach(function (t) {
           t.classList.toggle('is-active', t === tab);
         });
-        renderStep();
-      });
-    });
-
-    document.getElementById('btn-play').addEventListener('click', togglePlayback);
-    document.getElementById('btn-prev').addEventListener('click', function () {
-      stopPlayback();
-      if (currentStepIdx > 0) {
-        currentStepIdx -= 1;
-        renderStep();
-      }
-    });
-    document.getElementById('btn-next').addEventListener('click', function () {
-      stopPlayback();
-      var steps = SCENARIOS[currentScenarioKey].steps;
-      if (currentStepIdx < steps.length - 1) {
-        currentStepIdx += 1;
-        renderStep();
-      }
-    });
-    document.getElementById('btn-reset').addEventListener('click', function () {
-      stopPlayback();
-      currentStepIdx = 0;
-      renderStep();
-    });
-
-    document.querySelectorAll('.speed-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        speedMultiplier = parseFloat(btn.dataset.speed);
-        document.querySelectorAll('.speed-btn').forEach(function (b) {
-          b.classList.toggle('is-active', b === btn);
-        });
-        if (isPlaying) {
-          clearTimeout(playTimer);
-          scheduleNextTick();
-        }
+        playbackCtrl.setStepCount(SCENARIOS[currentScenarioKey].steps.length, true);
       });
     });
 
     window.addEventListener('resize', function () {
       var step = SCENARIOS[currentScenarioKey].steps[currentStepIdx];
+      var speed = playbackCtrl ? playbackCtrl.getState().speed : 1;
       drawSvgLinks(step.activeLink, step.linkTone, Boolean(step.bypassRelay));
-      animatePacket(step.packet, true);
+      animatePacket(step.packet, true, speed);
     });
-
-    renderStep();
   }
 
   /* ========================================================================
      3. 2x2 Blind-Spot Sandbox & 4-Strategy Picker
      ======================================================================== */
   var sandboxState = {
-    age: '1h',       // '1h' | '2d' | '5d' | '10d'
-    found: false     // true | false
+    age: '1h',
+    found: false
   };
 
   var STRATEGIES = {
@@ -1018,10 +921,10 @@
 
     panel.innerHTML =
       '<div class="strategy-detail__meta">' +
-        '<span class="tag tag--' + item.badgeTone + '">' + item.badge + '</span>' +
+        '<span class="ka-tag ka-tag--' + item.badgeTone + '">' + item.badge + '</span>' +
       '</div>' +
       '<h4 style="margin-bottom: 0.35rem;">' + item.title + '</h4>' +
-      '<p style="margin: 0; color: var(--ink-secondary); font-size: 0.92rem;">' + item.desc + '</p>';
+      '<p style="margin: 0; color: var(--ka-ink-2); font-size: 0.92rem;">' + item.desc + '</p>';
   }
 
   function initSandbox() {
@@ -1062,72 +965,8 @@
     renderStrategy('dlq');
   }
 
-  /* ========================================================================
-     4. Code Tabs, Copy Buttons & Sticky TOC Scrollspy
-     ======================================================================== */
-  function initCodeTabs() {
-    var tabs = {
-      producer: { btn: 'code-tab-producer', panel: 'code-panel-producer' },
-      consumer: { btn: 'code-tab-consumer', panel: 'code-panel-consumer' },
-      libraries: { btn: 'code-tab-libraries', panel: 'code-panel-libraries' }
-    };
-
-    Object.keys(tabs).forEach(function (key) {
-      var btn = document.getElementById(tabs[key].btn);
-      if (!btn) return;
-      btn.addEventListener('click', function () {
-        Object.keys(tabs).forEach(function (k) {
-          var isMatch = k === key;
-          document.getElementById(tabs[k].btn).classList.toggle('is-active', isMatch);
-          document.getElementById(tabs[k].panel).hidden = !isMatch;
-        });
-      });
-    });
-
-    document.querySelectorAll('.code-copy-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var targetEl = document.getElementById(btn.dataset.copyTarget);
-        if (!targetEl) return;
-        var text = targetEl.textContent || '';
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(function () {
-            var orig = btn.textContent;
-            btn.textContent = '已複製 ✓';
-            setTimeout(function () { btn.textContent = orig; }, 1600);
-          });
-        }
-      });
-    });
-  }
-
-  function initTocScrollSpy() {
-    var tocLinks = Array.prototype.slice.call(document.querySelectorAll('.toc-link'));
-    var sections = tocLinks.map(function (link) {
-      var id = link.getAttribute('href').replace('#', '');
-      return document.getElementById(id);
-    });
-
-    function onScroll() {
-      var scrollPos = window.scrollY + 140;
-      var activeIdx = 0;
-      sections.forEach(function (sec, idx) {
-        if (sec && sec.offsetTop <= scrollPos) {
-          activeIdx = idx;
-        }
-      });
-      tocLinks.forEach(function (link, idx) {
-        link.classList.toggle('is-active', idx === activeIdx);
-      });
-    }
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-  }
-
   document.addEventListener('DOMContentLoaded', function () {
     initSimulator();
     initSandbox();
-    initCodeTabs();
-    initTocScrollSpy();
   });
 })();
