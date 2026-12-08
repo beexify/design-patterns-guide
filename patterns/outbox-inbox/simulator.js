@@ -57,8 +57,8 @@
       entityCard: '',
       entityPill: 'IDLE',
       entityId: 'E-101',
-      entityVer: 'v1',
-      entityTx: 'COMMITTED',
+      entityVer: 'v0',
+      entityTx: 'IDLE',
 
       outboxCard: '',
       outboxPill: '—',
@@ -75,7 +75,7 @@
       inboxCard: '',
       inboxPill: 'IDLE',
       inboxSeen: 'NO',
-      consumerVer: 'v1',
+      consumerVer: 'v0',
       applyCount: '0'
     };
     if (overrides) {
@@ -94,22 +94,36 @@
       usesInbox: false,
       steps: [
         {
+          title: '初始狀態（雙方資料庫尚未處理任何變更）',
+          tag: 'STEP 0 初始基準',
+          tagTone: '',
+          narTone: '',
+          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，Message Broker 為空，DB B 的 consumer_state 為 v0（apply_count = 0）。',
+          impact: '本情境不使用 Outbox，將演示「先寫 DB A、再發布 Broker」的非原子視窗風險。',
+          log: 'INIT: DB A = v0, Broker = EMPTY, DB B = v0, apply_count = 0 (Outbox DISABLED)',
+          activeNodes: [],
+          verdict: { tone: '', text: '初始狀態（準備演練）' },
+          state: makeState({
+            outboxRelay: 'DISABLED'
+          })
+        },
+        {
           title: 'Service A 寫入 DB A',
           tag: 'TX A 執行中',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 收到實體 E-101 的狀態推進請求（v1 → v2），開啟本地交易 TX A 更新 DB A 的 entity_state。',
+          desc: 'Service A 收到實體 E-101 的狀態推進請求（v0 → v1），開啟本地交易 TX A 更新 DB A 的 entity_state。',
           impact: '此時尚未接觸 Message Broker，一切變更僅存在於 DB A 的未提交交易中。',
-          log: 'Service A 開啟本地交易，準備將 entity_state(E-101) 由 v1 更新為 v2',
+          log: 'Service A 開啟本地交易，準備將 entity_state(E-101) 由 v0 更新為 v1',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
-          edge: { from: 'svcA', to: 'dbA', label: 'UPDATE v2', tone: 'accent' },
-          packet: { from: 'svcA', to: 'dbA', label: 'v2', tone: 'accent' },
+          edge: { from: 'svcA', to: 'dbA', label: 'UPDATE v1', tone: 'accent' },
+          packet: { from: 'svcA', to: 'dbA', label: 'v1', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-changed',
             entityPill: 'WRITING',
-            entityVer: 'v1 → v2',
+            entityVer: 'v0 → v1',
             entityTx: 'IN_PROGRESS',
             outboxRelay: 'DISABLED'
           })
@@ -119,9 +133,9 @@
           tag: '已提交 DB A',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'DB A 完成 COMMIT，entity_state 的 version 正式成為 v2。緊接著 Service A 準備呼叫外部 Message Broker 發布通知。',
+          desc: 'DB A 完成 COMMIT，entity_state 的 version 正式成為 v1。緊接著 Service A 準備呼叫外部 Message Broker 發布通知。',
           impact: '在 DB A COMMIT 與 Broker Publish 之間存在無法消除的非原子視窗。',
-          log: 'DB A COMMIT 成功 (entity_state.version = v2)，正準備跨網路發布事件',
+          log: 'DB A COMMIT 成功 (entity_state.version = v1)，正準備跨網路發布事件',
           activeNodes: ['svcA', 'dbA'],
           txA: false,
           edge: { from: 'dbA', to: 'svcA', label: 'COMMIT OK', tone: 'ok' },
@@ -130,7 +144,7 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v2',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxRelay: 'DISABLED'
           })
@@ -141,7 +155,7 @@
           tagTone: 'danger',
           narTone: 'danger',
           desc: '就在 DB A 已提交、Broker 尚未收到封包的視窗內，連線中斷或行程終止，publish() 呼叫未能抵達 Message Broker。',
-          impact: '本地資料庫沒有任何待發事件紀錄（無 Outbox），重啟後系統根本不知道有 v2 變更尚未發布。',
+          impact: '本地資料庫沒有任何待發事件紀錄（無 Outbox），重啟後系統根本不知道有 v1 變更尚未發布。',
           log: 'FAULT: Service A 於非原子視窗內中斷，msg-001 未送達 Message Broker',
           activeNodes: ['svcA', 'dbA'],
           faultNode: 'svcA',
@@ -150,7 +164,7 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v2',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-danger',
@@ -162,16 +176,16 @@
           tag: '❌ 狀態分歧',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'DB A 永久停留在 v2，Message Broker 從未收過事件，因此 Service B 與 DB B 也永久停留在舊版 v1。',
+          desc: 'DB A 永久停留在 v1，Message Broker 從未收過事件，因此 Service B 與 DB B 也永久停留在初始版本 v0。',
           impact: '發生靜默資料漂移（Silent Drift）：兩端沒有任何報錯重試機制可以自動修復這次遺漏。',
-          log: 'FINAL: DB A = v2 vs DB B = v1（事件遺失，兩端不一致）',
+          log: 'FINAL: DB A = v1 vs DB B = v0（事件遺失，兩端不一致）',
           activeNodes: ['dbA', 'dbB'],
           faultNode: 'broker',
           verdict: { tone: 'danger', text: '❌ 狀態分歧：事件遺失' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-danger',
@@ -179,7 +193,7 @@
             brokerState: 'NEVER_RECEIVED',
             inboxCard: 'is-danger',
             inboxPill: 'STALE',
-            consumerVer: 'v1 (舊)',
+            consumerVer: 'v0 (舊)',
             applyCount: '0'
           })
         }
@@ -192,13 +206,27 @@
       usesInbox: false,
       steps: [
         {
+          title: '初始狀態（雙方資料庫尚未處理任何變更）',
+          tag: 'STEP 0 初始基準',
+          tagTone: '',
+          narTone: '',
+          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，Message Broker 為空，DB B 的 consumer_state 為 v0（apply_count = 0）。',
+          impact: '本情境將演示「先發布 Broker、再提交 DB A」為何會產生幽靈事件。',
+          log: 'INIT: DB A = v0, Broker = EMPTY, DB B = v0, apply_count = 0 (Outbox DISABLED)',
+          activeNodes: [],
+          verdict: { tone: '', text: '初始狀態（準備演練）' },
+          state: makeState({
+            outboxRelay: 'DISABLED'
+          })
+        },
+        {
           title: 'Service A 先向 Broker 發布事件',
           tag: '提前發布',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: '為避免事件遺失，Service A 改採先將 msg-001（宣告 E-101 推進至 v2）送入 Message Broker，再回頭提交 DB A。',
+          desc: '為避免事件遺失，Service A 改採先將 msg-001（宣告 E-101 推進至 v1）送入 Message Broker，再回頭提交 DB A。',
           impact: '訊息一旦進入 Broker 即具備對外可見性，即便之後 DB A 失敗也無法撤回。',
-          log: 'Service A 先行向 Broker 發布 msg-001 (E-101 -> v2)',
+          log: 'Service A 先行向 Broker 發布 msg-001 (E-101 -> v1)',
           activeNodes: ['svcA', 'broker'],
           edge: { from: 'svcA', to: 'broker', label: 'Publish', tone: 'warn' },
           packet: { from: 'svcA', to: 'broker', label: 'msg-001', tone: 'warn' },
@@ -207,7 +235,7 @@
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v2)',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
@@ -217,9 +245,9 @@
           tag: '⚡ 交易回滾',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Service A 嘗試於 DB A 提交 v2，卻因約束檢查失敗、鎖衝突或連線中斷觸發 ROLLBACK，entity_state 退回 v1。',
+          desc: 'Service A 嘗試於 DB A 提交 v1，卻因約束檢查失敗、鎖衝突或連線中斷觸發 ROLLBACK，entity_state 退回初始版本 v0。',
           impact: 'DB A 的變化已撤銷，但 Broker 內的 msg-001 卻成為失去事實根據的「幽靈事件」。',
-          log: 'FAULT: DB A 交易 ROLLBACK，entity_state 保持 v1；Broker 仍保有 msg-001',
+          log: 'FAULT: DB A 交易 ROLLBACK，entity_state 保持 v0；Broker 仍保有 msg-001',
           activeNodes: ['svcA', 'dbA'],
           faultNode: 'dbA',
           faultEdge: { from: 'svcA', to: 'dbA', label: '⚡ ROLLBACK', tone: 'danger' },
@@ -227,12 +255,12 @@
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v1',
+            entityVer: 'v0',
             entityTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v2)',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
@@ -252,33 +280,63 @@
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v1',
+            entityVer: 'v0',
             entityTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'DELIVERING',
-            brokerMsg: 'msg-001 (v2)',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'DELIVERED',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Service B 套用狀態並回傳 ACK',
+          title: 'Service B 套用幽靈狀態至 DB B',
           tag: '錯誤套用',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Service B 信任收到的合法訊息，將 DB B 的 consumer_state 推進為 v2（apply_count = 1）並向 Broker 回傳 ACK。',
-          impact: '下游已根據不存在的狀態完成不可逆副作用。',
-          log: 'Service B 將 DB B consumer_state 推進至 v2，並回傳 ACK',
-          activeNodes: ['svcB', 'dbB', 'broker'],
+          desc: 'Service B 信任收到的合法訊息，將 DB B 的 consumer_state 由 v0 推進為 v1（apply_count = 1）。',
+          impact: '下游已根據不存在的狀態完成寫入副作用。',
+          log: 'Service B 將 DB B consumer_state 推進至 v1 (apply_count = 1)',
+          activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'SET v2', tone: 'danger' },
-          packet: { from: 'svcB', to: 'dbB', label: 'v2', tone: 'danger' },
+          edge: { from: 'svcB', to: 'dbB', label: 'SET v1', tone: 'danger' },
+          packet: { from: 'svcB', to: 'dbB', label: 'v1', tone: 'danger' },
+          verdict: { tone: 'danger', text: '❌ 下游已套用幽靈狀態' },
+          state: makeState({
+            entityCard: 'is-danger',
+            entityPill: 'ROLLBACK',
+            entityVer: 'v0',
+            entityTx: 'ROLLED_BACK',
+            outboxRelay: 'DISABLED',
+            brokerCard: 'is-warn',
+            brokerPill: 'UNACKED',
+            brokerMsg: 'msg-001 (v1)',
+            brokerState: 'UNACKED',
+            brokerAck: 'WAITING',
+            inboxCard: 'is-danger',
+            inboxPill: 'PHANTOM',
+            inboxSeen: 'N/A',
+            consumerVer: 'v1 (幻覺)',
+            applyCount: '1'
+          })
+        },
+        {
+          title: 'Service B 回傳 ACK 清空 Broker',
+          tag: '確認幽靈訊息',
+          tagTone: 'danger',
+          narTone: 'danger',
+          desc: 'Service B 向 Message Broker 回傳 ACK，正式結束這筆幽靈事件的投遞流程。',
+          impact: 'Broker 佇列已清空，分歧已成既定事實。',
+          log: 'Service B 向 Broker 回傳 ACK',
+          activeNodes: ['svcB', 'broker'],
+          edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
+          packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
           verdict: { tone: 'danger', text: '❌ 狀態分歧：幽靈事件' },
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v1',
+            entityVer: 'v0',
             entityTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-ok',
@@ -289,7 +347,7 @@
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
             inboxSeen: 'N/A',
-            consumerVer: 'v2 (幻覺)',
+            consumerVer: 'v1 (幻覺)',
             applyCount: '1'
           })
         },
@@ -298,16 +356,16 @@
           tag: '❌ 狀態分歧',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '結果呈現荒謬對比：上游 DB A 的 entity_state 仍是 v1，下游 DB B 卻已將實體狀態推進成 v2。',
+          desc: '結果呈現荒謬對比：上游 DB A 的 entity_state 仍是 v0，下游 DB B 卻已將實體狀態推進成 v1。',
           impact: '無論先寫資料庫或先發訊息，在沒有統一本地提交點的結構下都必然存在雙寫破口。',
-          log: 'FINAL: DB A = v1 vs DB B = v2（幽靈事件造成上下游矛盾）',
+          log: 'FINAL: DB A = v0 vs DB B = v1（幽靈事件造成上下游矛盾）',
           activeNodes: ['dbA', 'dbB'],
           faultNode: 'dbB',
           verdict: { tone: 'danger', text: '❌ 狀態分歧：幽靈事件' },
           state: makeState({
             entityCard: 'is-danger',
-            entityPill: 'v1',
-            entityVer: 'v1',
+            entityPill: 'v0',
+            entityVer: 'v0',
             entityTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: '',
@@ -318,7 +376,7 @@
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
             inboxSeen: 'N/A',
-            consumerVer: 'v2 (錯誤)',
+            consumerVer: 'v1 (錯誤)',
             applyCount: '1'
           })
         }
@@ -331,13 +389,25 @@
       usesInbox: true,
       steps: [
         {
+          title: '初始狀態（雙方資料庫尚未同步任何新事件）',
+          tag: 'STEP 0 初始基準',
+          tagTone: '',
+          narTone: '',
+          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，outbox_messages 為空，Message Broker 無待處理訊息，DB B 的 consumer_state 為 v0（apply_count = 0）。',
+          impact: '將演示 Outbox 與 Inbox 如何於生產端與消費端各自分解為本地 ACID 交易。',
+          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0, apply_count = 0',
+          activeNodes: [],
+          verdict: { tone: '', text: '初始狀態（準備演練）' },
+          state: makeState()
+        },
+        {
           title: 'TX A 原子寫入狀態表與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: 'ok',
-          desc: 'Service A 開啟 DB A 本地交易 TX A，在同一提交邊界內同時更新 entity_state(v2) 與插入 outbox_messages(msg-001, PENDING) 並 COMMIT。',
+          desc: 'Service A 開啟 DB A 本地交易 TX A，在同一提交邊界內同時更新 entity_state(v1) 與插入 outbox_messages(msg-001, PENDING) 並 COMMIT。',
           impact: '完全消滅跨系統雙寫裂縫：狀態與待發事件同生共死，未提交前外部完全不可見。',
-          log: 'TX A COMMIT: entity_state=v2 與 outbox_messages(msg-001, PENDING) 同步落盤',
+          log: 'TX A COMMIT: entity_state=v1 與 outbox_messages(msg-001, PENDING) 同步落盤',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'TX A: state+outbox', tone: 'accent' },
@@ -346,7 +416,7 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v2',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
@@ -384,8 +454,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'READING',
@@ -395,34 +465,70 @@
           })
         },
         {
-          title: 'Relay 投遞至 Broker 並更新發送進度',
-          tag: 'At-Least-Once 投遞',
-          tagTone: 'ok',
-          narTone: 'ok',
-          desc: function (relayMode) {
-            return relayMode === 'cdc'
-              ? 'Outbox Relay 將 msg-001 發布至 Message Broker 並收到 Broker 確認後，提交自身 CDC Offset（實務上亦可回寫標記 PUBLISHED）。'
-              : 'Outbox Relay 將 msg-001 發布至 Message Broker，收到 Broker 確認後再以短交易將 outbox_messages 標記為 PUBLISHED。';
-          },
-          impact: '先確認 Broker 落盤再推進進度，保證生產端具備 At-Least-Once 不漏發語意。',
-          log: 'Relay 已將 msg-001 發布至 Broker，並更新進度為 PUBLISHED',
+          title: 'Relay 將 msg-001 投遞至 Message Broker',
+          tag: '投遞至 Broker',
+          tagTone: 'accent',
+          narTone: '',
+          desc: 'Outbox Relay 將 msg-001 發布至 Message Broker 並收到 Broker 落盤確認；此時 DB A 內的 outbox_messages 仍維持 PENDING，等待下一個步驟更新進度。',
+          impact: '先確認 Broker 落盤再標記 DB A，保證生產端具備 At-Least-Once 不漏發語意。',
+          log: 'Relay 已將 msg-001 發布至 Broker（outbox_messages 仍為 PENDING）',
           activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish', tone: 'accent' },
           packet: { from: 'relay', to: 'broker', label: 'msg-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-changed',
+            outboxPill: 'PENDING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'PUBLISHING',
+            brokerCard: 'is-changed',
+            brokerPill: 'ENQUEUED',
+            brokerMsg: 'msg-001 (v1)',
+            brokerState: 'IN_FLIGHT',
+            brokerAck: 'PENDING'
+          })
+        },
+        {
+          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          tag: '更新為 PUBLISHED',
+          tagTone: 'ok',
+          narTone: 'ok',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 提交自身 CDC Offset 並同步將 DB A outbox_messages(msg-001) 的 status 更新為 PUBLISHED（代表已可靠投遞完成）。'
+              : 'Outbox Relay 回頭執行短交易，將 DB A outbox_messages(msg-001) 的 status 由 PENDING 更新為 PUBLISHED。';
+          },
+          impact: '生產端狀態已正式結案，後續輪詢或重啟不會重複掃描該筆已完成紀錄。',
+          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          activeNodes: ['relay', 'dbA'],
+          edge: {
+            from: 'relay',
+            to: 'dbA',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Offset+PUBLISHED' : 'UPDATE PUBLISHED';
+            },
+            tone: 'ok'
+          },
+          packet: { from: 'relay', to: 'dbA', label: 'PUBLISHED', tone: 'ok' },
+          verdict: { tone: '', text: '演練進行中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
             outboxId: 'msg-001',
             outboxStatus: 'PUBLISHED',
-            outboxRelay: 'COMMITTED',
+            outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v2)',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
@@ -441,8 +547,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -451,7 +557,7 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'IN_FLIGHT',
-            brokerMsg: 'msg-001 (v2)',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING'
           })
@@ -461,9 +567,9 @@
           tag: 'Inbox 本地 ACID',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 DB B 本地交易 TX B：插入 inbox_messages(service-b.projector, msg-001) 成功（首次見到），隨即於同一交易內更新 consumer_state 至 v2（apply_count = 1）並 COMMIT。',
+          desc: 'Service B 開啟 DB B 本地交易 TX B：插入 inbox_messages(service-b.projector, msg-001) 成功（首次見到），隨即於同一交易內更新 consumer_state 至 v1（apply_count = 1）並 COMMIT。',
           impact: '「去重記錄」與「消費端狀態更新」共用同一 ACID 提交點，確保不可能只記了去重卻沒更新，或更新了卻沒記去重。',
-          log: 'TX B COMMIT: inbox_messages 寫入 msg-001，consumer_state=v2 (apply_count=1)',
+          log: 'TX B COMMIT: inbox_messages 寫入 msg-001，consumer_state=v1 (apply_count=1)',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'TX B: inbox+state', tone: 'ok' },
@@ -471,8 +577,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -481,13 +587,13 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v2)',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
             inboxSeen: 'YES (new)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
@@ -497,16 +603,16 @@
           tagTone: 'ok',
           narTone: 'ok',
           desc: '確認 TX B 落盤後，Service B 向 Message Broker 送出 ACK，Broker 將 msg-001 自佇列移除。',
-          impact: '兩端資料庫皆為 v2 且副作用僅套用 1 次，系統達成最終一致。',
-          log: 'FINAL: Service B 回傳 ACK；DB A = v2, DB B = v2, apply_count = 1',
+          impact: '兩端資料庫皆為 v1 且副作用僅套用 1 次，系統達成最終一致。',
+          log: 'FINAL: Service B 回傳 ACK；DB A = v1, outbox = PUBLISHED, DB B = v1, apply_count = 1',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
           edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
           verdict: { tone: 'ok', text: '✅ 最終一致（apply_count = 1）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -521,7 +627,7 @@
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
             inboxSeen: 'YES (new)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         }
@@ -534,13 +640,25 @@
       usesInbox: true,
       steps: [
         {
+          title: '初始狀態（雙方資料庫尚未同步任何新事件）',
+          tag: 'STEP 0 初始基準',
+          tagTone: '',
+          narTone: '',
+          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，outbox_messages 為空，Message Broker 無待處理訊息，DB B 的 consumer_state 為 v0（apply_count = 0）。',
+          impact: '將演練 Relay 發布後尚未更新 outbox_messages 進度即中斷時，重送封包如何被 Service B Inbox 攔截並直接 ACK。',
+          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0, apply_count = 0',
+          activeNodes: [],
+          verdict: { tone: '', text: '初始狀態（準備演練）' },
+          state: makeState()
+        },
+        {
           title: 'TX A 原子寫入 DB A 與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 在 TX A 內同步提交 entity_state(v2) 與 outbox_messages(msg-001, PENDING)。',
+          desc: 'Service A 在 TX A 內同步提交 entity_state(v1) 與 outbox_messages(msg-001, PENDING)。',
           impact: '事件已被安全持久化於 DB A。',
-          log: 'TX A COMMIT: entity_state=v2, outbox_messages(msg-001, PENDING)',
+          log: 'TX A COMMIT: entity_state=v1, outbox_messages(msg-001, PENDING)',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'TX A Commit', tone: 'accent' },
@@ -549,7 +667,7 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v2',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
@@ -559,25 +677,64 @@
           })
         },
         {
+          title: 'Outbox Relay 讀取已提交的 PENDING 事件',
+          tag: '非同步擷取',
+          tagTone: 'accent',
+          narTone: '',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 透過 CDC 自 DB A WAL 讀取到已提交的 msg-001。'
+              : 'Outbox Relay 輪詢領取 DB A 中 status = PENDING 的 msg-001。';
+          },
+          impact: '準備跨越邊界將事件發布至 Message Broker。',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Relay [CDC] 擷取到 msg-001 (status = PENDING)'
+              : 'Relay [Polling] 領取到 msg-001 (status = PENDING)';
+          },
+          activeNodes: ['dbA', 'relay'],
+          edge: {
+            from: 'dbA',
+            to: 'relay',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Tail WAL' : 'SKIP LOCKED';
+            },
+            tone: 'accent'
+          },
+          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          verdict: { tone: '', text: '演練進行中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-changed',
+            outboxPill: 'READING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'FETCHED'
+          })
+        },
+        {
           title: 'Relay 首次投遞 msg-001 至 Broker',
           tag: '投遞封包 #1',
           tagTone: 'accent',
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 透過 CDC 自 WAL 讀出 msg-001，成功將封包送進 Message Broker，正準備提交 Offset。'
-              : 'Outbox Relay 輪詢領取 msg-001 並成功送進 Message Broker，正準備回頭更新 status = PUBLISHED。';
+              ? 'Outbox Relay 成功將 msg-001 (#1) 送進 Message Broker，正準備提交 CDC Offset 並標記 PUBLISHED。'
+              : 'Outbox Relay 成功將 msg-001 (#1) 送進 Message Broker，正準備回頭更新 DB A 的 status = PUBLISHED。';
           },
-          impact: 'msg-001 已進入 Broker 並可被下游讀取。',
+          impact: 'msg-001 (#1) 已進入 Broker，但 outbox_messages 仍暫維持 PENDING。',
           log: 'Relay 已將 msg-001 (#1) 投遞至 Message Broker',
-          activeNodes: ['dbA', 'relay', 'broker'],
+          activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish #1', tone: 'accent' },
           packet: { from: 'relay', to: 'broker', label: 'msg-001 #1', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
@@ -592,25 +749,25 @@
           })
         },
         {
-          title: '故障注入：Relay 未及標記進度即中斷',
+          title: '故障注入：Relay 回寫進度前中斷',
           tag: '⚡ 故障注入',
           tagTone: 'warn',
           narTone: 'warn',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? '就在 Broker 剛收下封包後，Relay 在尚未提交 CDC Offset 前突然重啟中斷；下次啟動仍會從舊位移重讀 WAL。'
-              : '就在 Broker 剛收下封包後，Relay 在尚未將 outbox_messages 更新為 PUBLISHED 前突然中斷，紀錄仍停留在 PENDING。';
+              ? '就在 Broker 收下封包後，Relay 在尚未提交 Offset 與標記 DB A PUBLISHED 前突然重啟中斷；下次啟動將從舊位移重讀。'
+              : '就在 Broker 收下封包後，Relay 在尚未將 DB A outbox_messages 更新為 PUBLISHED 前突然中斷，紀錄仍停留在 PENDING。';
           },
-          impact: 'Relay 與 Broker 之間也是跨系統邊界，此處的中斷會導致後續重啟重送。',
-          log: 'FAULT: Relay 於更新進度前中斷；outbox_messages 仍未標記完成',
+          impact: 'Relay 與 Broker 之間也是跨系統邊界，此處中斷必將引發後續重送。',
+          log: 'FAULT: Relay 於回寫 DB A 進度前中斷；outbox_messages 仍為 PENDING',
           activeNodes: ['relay', 'broker'],
           faultNode: 'relay',
-          faultEdge: { from: 'relay', to: 'dbA', label: '⚡ 進度更新中斷', tone: 'warn' },
+          faultEdge: { from: 'relay', to: 'dbA', label: '⚡ 更新進度中斷', tone: 'warn' },
           verdict: { tone: 'warn', text: '⚡ Relay 重啟中（待重送）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'STILL PENDING',
@@ -625,22 +782,85 @@
           })
         },
         {
-          title: '同時 Service B 已完成首次消費並 ACK',
-          tag: '首次處理完成',
+          title: '同時 Broker 將 msg-001 (#1) 派送給 Service B',
+          tag: '首次派送',
+          tagTone: 'accent',
+          narTone: '',
+          desc: '在此期間，Message Broker 正常將首次收到的 msg-001 (#1) 派送給 Service B。',
+          impact: 'Service B 即將進行首次消費與去重寫入。',
+          log: 'Broker 將 msg-001 (#1) 派送給 Service B',
+          activeNodes: ['broker', 'svcB'],
+          edge: { from: 'broker', to: 'svcB', label: 'Deliver #1', tone: 'accent' },
+          packet: { from: 'broker', to: 'svcB', label: 'msg-001 #1', tone: 'accent' },
+          verdict: { tone: 'warn', text: '⚡ 消費端收到 #1，Relay 重啟中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-warn',
+            outboxPill: 'STILL PENDING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'RECOVERING',
+            brokerCard: 'is-changed',
+            brokerPill: 'UNACKED #1',
+            brokerMsg: 'msg-001 (#1)',
+            brokerState: 'UNACKED',
+            brokerAck: 'WAITING'
+          })
+        },
+        {
+          title: 'Service B 首次提交 TX B（寫入 Inbox 與 State）',
+          tag: '首次處理落盤',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: '在此期間，Service B 順利收到 msg-001 (#1)，在 TX B 內寫入 inbox_messages 與 consumer_state(v2, apply_count=1)，並對 Broker 送出 ACK。',
-          impact: 'DB B 已經擁有 v2 與 msg-001 的去重指紋。',
-          log: 'Service B 完成首次處理 (apply_count=1) 並已記錄 inbox_messages(msg-001)',
-          activeNodes: ['broker', 'svcB', 'dbB'],
+          desc: 'Service B 在 TX B 內原子寫入 inbox_messages(msg-001) 與 consumer_state(v1, apply_count = 1) 並完成 COMMIT。',
+          impact: 'DB B 已經永久持有 v1 與 msg-001 的去重指紋。',
+          log: 'TX B COMMIT: inbox_messages 記錄 msg-001, consumer_ver = v1, apply_count = 1',
+          activeNodes: ['svcB', 'dbB'],
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'TX B: apply #1', tone: 'ok' },
           packet: { from: 'svcB', to: 'dbB', label: 'apply #1', tone: 'ok' },
-          verdict: { tone: 'warn', text: '⚡ 消費端已完成 #1，待 Relay 重送' },
+          verdict: { tone: 'warn', text: '⚡ 消費端已完成 #1，待 Relay 恢復' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-warn',
+            outboxPill: 'STILL PENDING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'RECOVERING',
+            brokerCard: 'is-changed',
+            brokerPill: 'UNACKED #1',
+            brokerMsg: 'msg-001 (#1)',
+            brokerState: 'UNACKED',
+            brokerAck: 'WAITING',
+            inboxCard: 'is-ok',
+            inboxPill: 'APPLIED',
+            inboxSeen: 'YES (msg-001)',
+            consumerVer: 'v1',
+            applyCount: '1'
+          })
+        },
+        {
+          title: 'Service B 送出首次 ACK 清空 Broker',
+          tag: '首次 ACK 完成',
+          tagTone: 'ok',
+          narTone: '',
+          desc: 'Service B 對 Broker 送出 ACK (#1)，Broker 清除初次投遞的 msg-001；但 DB A 的 outbox_messages 依然是 PENDING。',
+          impact: '一旦恢復後的 Relay 再次掃描 DB A，將會重新觸發第二次發送。',
+          log: 'Service B 送出 ACK (#1)；Broker 清空佇列，但 outbox_messages 仍為 PENDING',
+          activeNodes: ['svcB', 'broker'],
+          edge: { from: 'svcB', to: 'broker', label: 'ACK #1', tone: 'ok' },
+          packet: { from: 'svcB', to: 'broker', label: 'ACK #1', tone: 'ok' },
+          verdict: { tone: 'warn', text: '⚡ #1 已 ACK，待 Relay 重送' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'STILL PENDING',
@@ -653,38 +873,83 @@
             brokerState: 'CLEARED',
             brokerAck: 'ACKED',
             inboxCard: 'is-ok',
-            inboxPill: 'APPLIED',
+            inboxPill: 'RECORDED',
             inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
         {
-          title: 'Relay 恢復重送同一筆 msg-001 (#2)',
-          tag: 'At-Least-Once 重送',
+          title: 'Relay 恢復重讀尚未標記的 PENDING 紀錄',
+          tag: '恢復重讀',
           tagTone: 'warn',
           narTone: 'warn',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay 恢復連線後自舊 Offset 重放 WAL，再次將相同的 msg-001 (#2) 發布到 Broker，這次成功提交 Offset。'
-              : 'Relay 恢復連線後掃描到 msg-001 仍為 PENDING，再次將相同的 msg-001 (#2) 發布到 Broker 並標記為 PUBLISHED。';
+              ? 'Outbox Relay 恢復後從未提交的舊 Offset 重放 WAL，再度擷取到 msg-001。'
+              : 'Outbox Relay 恢復後輪詢 DB A，看見 msg-001 仍處於 PENDING，再度領取該筆紀錄。';
           },
-          impact: '重複封包不可避免地出現了，這正是 At-Least-Once 的正常代價。',
-          log: 'Relay 重啟後重送 msg-001 (#2) 至 Broker，並完成進度標記 PUBLISHED',
-          activeNodes: ['dbA', 'relay', 'broker'],
+          impact: 'At-Least-Once 重試機制啟動，準備重新投遞 msg-001。',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Relay [CDC] 重放未提交 WAL，再度讀出 msg-001'
+              : 'Relay [Polling] 重讀 PENDING 紀錄 msg-001';
+          },
+          activeNodes: ['dbA', 'relay'],
+          edge: {
+            from: 'dbA',
+            to: 'relay',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Replay WAL' : 'Re-read PENDING';
+            },
+            tone: 'warn'
+          },
+          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'warn' },
+          verdict: { tone: 'warn', text: '⚡ Relay 重讀待重送事件' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-warn',
+            outboxPill: 'RE-READING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'RETRYING',
+            brokerCard: '',
+            brokerPill: 'EMPTY',
+            brokerMsg: '—',
+            brokerState: 'IDLE',
+            brokerAck: 'ACKED',
+            inboxCard: 'is-ok',
+            inboxPill: 'RECORDED',
+            inboxSeen: 'YES (msg-001)',
+            consumerVer: 'v1',
+            applyCount: '1'
+          })
+        },
+        {
+          title: 'Relay 重送同一筆 msg-001 (#2) 至 Broker',
+          tag: 'At-Least-Once 重送',
+          tagTone: 'warn',
+          narTone: 'warn',
+          desc: 'Relay 再次將相同的 msg-001 (#2) 發布到 Message Broker 並獲得接收確認，準備回寫 DB A 更新狀態。',
+          impact: '重複封包已進入 Broker，Relay 接著必須完成先前中斷的進度標記。',
+          log: 'Relay 重送 msg-001 (#2) 至 Message Broker',
+          activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Retry #2', tone: 'warn' },
           packet: { from: 'relay', to: 'broker', label: 'msg-001 #2', tone: 'warn' },
           verdict: { tone: 'warn', text: '⚡ 重複封包進入 Broker' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
-            outboxCard: 'is-ok',
-            outboxPill: 'PUBLISHED',
+            outboxCard: 'is-warn',
+            outboxPill: 'PENDING',
             outboxId: 'msg-001',
-            outboxStatus: 'PUBLISHED',
-            outboxRelay: 'COMMITTED',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'PUBLISHING',
             brokerCard: 'is-warn',
             brokerPill: 'REDELIVERED',
             brokerMsg: 'msg-001 (#2)',
@@ -693,12 +958,57 @@
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
             inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
         {
-          title: 'Broker 將重複封包送達 Service B',
+          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          tag: '更新為 PUBLISHED',
+          tagTone: 'ok',
+          narTone: 'ok',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? '這次 Outbox Relay 順利提交 CDC Offset，並將 DB A outbox_messages.status 更新為 PUBLISHED。'
+              : '這次 Outbox Relay 順利回寫 DB A，將 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
+          },
+          impact: '生產端終於完成標記，msg-001 不會再被後續輪詢撈出。',
+          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          activeNodes: ['relay', 'dbA'],
+          edge: {
+            from: 'relay',
+            to: 'dbA',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Offset+PUBLISHED' : 'UPDATE PUBLISHED';
+            },
+            tone: 'ok'
+          },
+          packet: { from: 'relay', to: 'dbA', label: 'PUBLISHED', tone: 'ok' },
+          verdict: { tone: 'warn', text: '⚡ Outbox 已標記，Broker 派送 #2' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-ok',
+            outboxPill: 'PUBLISHED',
+            outboxId: 'msg-001',
+            outboxStatus: 'PUBLISHED',
+            outboxRelay: 'DONE',
+            brokerCard: 'is-warn',
+            brokerPill: 'REDELIVERED',
+            brokerMsg: 'msg-001 (#2)',
+            brokerState: 'DUPLICATE_IN_QUEUE',
+            brokerAck: 'PENDING',
+            inboxCard: 'is-ok',
+            inboxPill: 'RECORDED',
+            inboxSeen: 'YES (msg-001)',
+            consumerVer: 'v1',
+            applyCount: '1'
+          })
+        },
+        {
+          title: 'Broker 將重複封包 msg-001 (#2) 送達 Service B',
           tag: '重複投遞',
           tagTone: 'warn',
           narTone: 'warn',
@@ -711,8 +1021,8 @@
           verdict: { tone: 'warn', text: '⚡ 重複封包抵達 Service B' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -727,27 +1037,27 @@
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
             inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
         {
-          title: 'Inbox 唯一鍵衝突攔截重複變更',
-          tag: '🛡️ 唯一鍵攔截',
+          title: 'Service B 透過 Inbox 去重並略過狀態寫入',
+          tag: '🛡️ Inbox 去重',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 TX B 執行 INSERT INTO inbox_messages ON CONFLICT DO NOTHING：回傳 0 列代表 msg-001 已存在！立即跳過 consumer_state 更新並結束 TX B。',
-          impact: 'apply_count 嚴格維持 1，狀態完全不被重複封包污染。',
-          log: 'TX B: inbox_messages 命中唯一鍵衝突 (msg-001)，跳過狀態更新 (apply_count 維持 1)',
+          desc: 'Service B 開啟 TX B 執行 INSERT INTO inbox_messages ON CONFLICT DO NOTHING：命中唯一鍵衝突，代表 msg-001 已處理過！因此直接略過 consumer_state 更新（apply_count 維持 1），準備直接回傳 ACK。',
+          impact: '已安全識別重複事件並略過業務副作用，只需直接回傳 ACK 結束這次重送。',
+          log: 'Service B 命中 inbox_messages(msg-001) 去重攔截，略過狀態更新 (apply_count=1)，準備直接回 ACK',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'PK Conflict: SKIP', tone: 'ok' },
+          edge: { from: 'svcB', to: 'dbB', label: 'Inbox 去重：略過', tone: 'ok' },
           packet: { from: 'svcB', to: 'dbB', label: 'DEDUP', tone: 'ok' },
-          verdict: { tone: 'ok', text: '🛡️ Inbox 攔截重複訊息' },
+          verdict: { tone: 'ok', text: '🛡️ 已去重略過，準備直接 ACK' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -762,26 +1072,26 @@
             inboxCard: 'is-ok',
             inboxPill: 'DEDUP HIT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
         {
-          title: '安全 ACK 重複封包，系統最終一致',
-          tag: '✅ 去重成功',
+          title: '去重完成，Service B 直接回傳 ACK 清理佇列',
+          tag: '✅ 去重直接 ACK',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 對重複封包正常送出 ACK，讓 Broker 清除殘留訊息。Relay 重啟所引發的重複投遞被平滑吸收。',
-          impact: '驗證完成：即便生產端發生重複發送，DB A = v2、DB B = v2 且 apply_count = 1。',
-          log: 'FINAL: Service B 安全 ACK 重複封包；DB A = v2, DB B = v2, apply_count = 1',
+          desc: '因為已完成去重且略過處理，Service B 直接向 Message Broker 送出 ACK，讓 Broker 清除重複的 msg-001 (#2)。',
+          impact: '驗證完成：即便生產端發生重啟重送，DB A = v1、outbox = PUBLISHED、DB B = v1 且 apply_count = 1。',
+          log: 'FINAL: Service B 去重後直接回傳 ACK；DB A = v1, DB B = v1, apply_count = 1',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
-          edge: { from: 'svcB', to: 'broker', label: 'ACK #2', tone: 'ok' },
+          edge: { from: 'svcB', to: 'broker', label: '去重直接 ACK', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
-          verdict: { tone: 'ok', text: '✅ 去重成功・最終一致（apply_count = 1）' },
+          verdict: { tone: 'ok', text: '✅ 去重直接 ACK・最終一致（apply_count = 1）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -796,7 +1106,7 @@
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         }
@@ -809,13 +1119,25 @@
       usesInbox: true,
       steps: [
         {
+          title: '初始狀態（雙方資料庫尚未同步任何新事件）',
+          tag: 'STEP 0 初始基準',
+          tagTone: '',
+          narTone: '',
+          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，outbox_messages 為空，Message Broker 無待處理訊息，DB B 的 consumer_state 為 v0（apply_count = 0）。',
+          impact: '將演練 Service B 提交本地交易後、送出 ACK 前中斷時，Inbox 如何攔截重送並直接 ACK。',
+          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0, apply_count = 0',
+          activeNodes: [],
+          verdict: { tone: '', text: '初始狀態（準備演練）' },
+          state: makeState()
+        },
+        {
           title: 'TX A 原子寫入 DB A 與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 於 TX A 同步提交 entity_state(v2) 與 outbox_messages(msg-001, PENDING)。',
+          desc: 'Service A 於 TX A 同步提交 entity_state(v1) 與 outbox_messages(msg-001, PENDING)。',
           impact: '生產端狀態與待發紀錄安全一致。',
-          log: 'TX A COMMIT: entity_state=v2, outbox_messages(msg-001, PENDING)',
+          log: 'TX A COMMIT: entity_state=v1, outbox_messages(msg-001, PENDING)',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'TX A Commit', tone: 'accent' },
@@ -824,7 +1146,7 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v2',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
@@ -834,25 +1156,100 @@
           })
         },
         {
-          title: 'Relay 投遞 msg-001 並標記 PUBLISHED',
-          tag: 'Relay 完成',
-          tagTone: 'ok',
+          title: 'Outbox Relay 讀取已提交的 PENDING 事件',
+          tag: '非同步擷取',
+          tagTone: 'accent',
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 透過 CDC 將 msg-001 發布至 Message Broker 並提交 Offset。'
-              : 'Outbox Relay 輪詢領取 msg-001 發布至 Message Broker 並標記為 PUBLISHED。';
+              ? 'Outbox Relay 透過 CDC 自 DB A WAL 讀取到 msg-001。'
+              : 'Outbox Relay 輪詢領取 DB A 中 status = PENDING 的 msg-001。';
           },
-          impact: '生產端責任已安全移交給 Message Broker。',
-          log: 'Relay 已將 msg-001 送入 Broker 並標記 PUBLISHED',
-          activeNodes: ['dbA', 'relay', 'broker'],
+          impact: '準備跨越邊界投遞至 Message Broker。',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Relay [CDC] 擷取到 msg-001 (status = PENDING)'
+              : 'Relay [Polling] 領取到 msg-001 (status = PENDING)';
+          },
+          activeNodes: ['dbA', 'relay'],
+          edge: {
+            from: 'dbA',
+            to: 'relay',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Tail WAL' : 'SKIP LOCKED';
+            },
+            tone: 'accent'
+          },
+          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          verdict: { tone: '', text: '演練進行中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-changed',
+            outboxPill: 'READING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'FETCHED'
+          })
+        },
+        {
+          title: 'Relay 將 msg-001 投遞至 Message Broker',
+          tag: '投遞至 Broker',
+          tagTone: 'accent',
+          narTone: '',
+          desc: 'Outbox Relay 將 msg-001 送進 Message Broker 並收到 Broker 落盤確認，準備回頭更新 DB A 的 outbox_messages。',
+          impact: '此刻 msg-001 已存在於 Broker，outbox_messages 尚未標記完成。',
+          log: 'Relay 已將 msg-001 投遞至 Broker（outbox_messages 仍待更新）',
+          activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish', tone: 'accent' },
           packet: { from: 'relay', to: 'broker', label: 'msg-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-changed',
+            outboxPill: 'PENDING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'PUBLISHING',
+            brokerCard: 'is-changed',
+            brokerPill: 'ENQUEUED',
+            brokerMsg: 'msg-001 (v1)',
+            brokerState: 'IN_FLIGHT',
+            brokerAck: 'PENDING'
+          })
+        },
+        {
+          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          tag: '更新為 PUBLISHED',
+          tagTone: 'ok',
+          narTone: 'ok',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 提交 CDC Offset 並同步將 DB A 的 outbox_messages.status 更新為 PUBLISHED。'
+              : 'Outbox Relay 執行短交易將 DB A 的 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
+          },
+          impact: '生產端生命週期完成，後續不會再重複掃描此筆紀錄。',
+          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          activeNodes: ['relay', 'dbA'],
+          edge: {
+            from: 'relay',
+            to: 'dbA',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Offset+PUBLISHED' : 'UPDATE PUBLISHED';
+            },
+            tone: 'ok'
+          },
+          packet: { from: 'relay', to: 'dbA', label: 'PUBLISHED', tone: 'ok' },
+          verdict: { tone: '', text: '演練進行中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -861,7 +1258,7 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
@@ -880,8 +1277,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -890,7 +1287,7 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING'
           })
@@ -900,9 +1297,9 @@
           tag: 'DB B 已提交',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 TX B：插入 inbox_messages(msg-001) 並更新 consumer_state(v2, apply_count = 1) 後成功 COMMIT。',
+          desc: 'Service B 開啟 TX B：插入 inbox_messages(msg-001) 並更新 consumer_state(v1, apply_count = 1) 後成功 COMMIT。',
           impact: '變更與去重紀錄皆已永久落盤於 DB B，正準備執行最後一步 ACK。',
-          log: 'TX B COMMIT 成功: inbox_messages 記錄 msg-001, apply_count = 1',
+          log: 'TX B COMMIT 成功: inbox_messages 記錄 msg-001, consumer_ver = v1, apply_count = 1',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'TX B Commit', tone: 'ok' },
@@ -910,8 +1307,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -920,13 +1317,13 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
             inboxSeen: 'YES (new)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
@@ -944,8 +1341,8 @@
           verdict: { tone: 'warn', text: '⚡ 未收到 ACK，等待重送' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -954,33 +1351,67 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'ACK TIMEOUT',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'REDELIVERY_QUEUED',
             brokerAck: 'LOST',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
             inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
         {
-          title: 'Broker 超時重送，Inbox 唯一鍵安全擋下',
-          tag: '🛡️ 重送被攔截',
-          tagTone: 'ok',
-          narTone: 'ok',
-          desc: 'Broker 超時後重送 msg-001 (#2) 給恢復後的 Service B。Service B 再次進入 TX B 嘗試寫入 inbox_messages，立即觸發唯一鍵衝突而跳過狀態更新！',
-          impact: '即便消費者在「已提交卻沒 ACK」的視窗崩潰，也不會造成第二次副作用。',
-          log: 'Broker 重送 msg-001 (#2)；TX B 命中 inbox_messages 主鍵衝突，跳過變更 (apply_count=1)',
-          activeNodes: ['broker', 'svcB', 'dbB'],
-          txB: true,
+          title: 'Broker 超時重送 msg-001 (#2) 給 Service B',
+          tag: '超時重送',
+          tagTone: 'warn',
+          narTone: 'warn',
+          desc: 'Broker 超過 ACK 時限後，重新將 msg-001 (#2) 投遞給恢復後的 Service B。',
+          impact: '重複訊息再次進入消費流程，即將觸發 DB B 的 Inbox 去重防護。',
+          log: 'Broker 超時重送 msg-001 (#2) 至 Service B',
+          activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Retry #2', tone: 'warn' },
           packet: { from: 'broker', to: 'svcB', label: 'dup #2', tone: 'warn' },
-          verdict: { tone: 'ok', text: '🛡️ Inbox 攔截重送封包' },
+          verdict: { tone: 'warn', text: '⚡ 重送封包抵達 Service B' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-ok',
+            outboxPill: 'PUBLISHED',
+            outboxId: 'msg-001',
+            outboxStatus: 'PUBLISHED',
+            outboxRelay: 'DONE',
+            brokerCard: 'is-warn',
+            brokerPill: 'REDELIVERED',
+            brokerMsg: 'msg-001 (#2)',
+            brokerState: 'UNACKED',
+            brokerAck: 'WAITING',
+            inboxCard: 'is-ok',
+            inboxPill: 'RECORDED',
+            inboxSeen: 'YES (msg-001)',
+            consumerVer: 'v1',
+            applyCount: '1'
+          })
+        },
+        {
+          title: 'Service B 透過 Inbox 去重並略過狀態寫入',
+          tag: '🛡️ Inbox 去重',
+          tagTone: 'ok',
+          narTone: 'ok',
+          desc: 'Service B 開啟 TX B 嘗試寫入 inbox_messages(msg-001)，立即命中唯一鍵衝突！確認 msg-001 已於先前回合處理過，因此完全略過 consumer_state 更新（apply_count 維持 1），準備直接回傳 ACK。',
+          impact: '已成功完成去重驗證，不需重做狀態變更即可直接通知 Broker 結束投遞。',
+          log: 'Service B 命中 inbox_messages(msg-001) 去重攔截，略過狀態寫入 (apply_count=1)，準備直接回 ACK',
+          activeNodes: ['svcB', 'dbB'],
+          txB: true,
+          edge: { from: 'svcB', to: 'dbB', label: 'Inbox 去重：略過', tone: 'ok' },
+          packet: { from: 'svcB', to: 'dbB', label: 'DEDUP', tone: 'ok' },
+          verdict: { tone: 'ok', text: '🛡️ 已去重略過，準備直接 ACK' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -995,26 +1426,26 @@
             inboxCard: 'is-ok',
             inboxPill: 'DEDUP HIT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
         {
-          title: '補發 ACK 清理佇列，達成最終一致',
-          tag: '✅ 最終一致',
+          title: '去重完成，Service B 直接回傳 ACK 清理佇列',
+          tag: '✅ 去重直接 ACK',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 補送 ACK，Broker 將 msg-001 自佇列移除。',
-          impact: '驗證完成：消費端雙寫破口已由 Inbox 完整修復，apply_count 嚴格等於 1。',
-          log: 'FINAL: Service B 補發 ACK 完成；DB A = v2, DB B = v2, apply_count = 1',
+          desc: '因為 Inbox 已確認是重複訊息並略過處理，Service B 直接向 Message Broker 回傳 ACK，正式將 msg-001 自佇列移除。',
+          impact: '驗證完成：消費端雙寫破口已由 Inbox 完整修復，apply_count 嚴格等於 1，且不再重送。',
+          log: 'FINAL: Service B 去重後直接回傳 ACK；DB A = v1, DB B = v1, apply_count = 1',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
-          edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
+          edge: { from: 'svcB', to: 'broker', label: '去重直接 ACK', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
-          verdict: { tone: 'ok', text: '✅ 攔截重送・最終一致（apply_count = 1）' },
+          verdict: { tone: 'ok', text: '✅ 去重直接 ACK・最終一致（apply_count = 1）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1029,7 +1460,7 @@
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         }
@@ -1042,13 +1473,27 @@
       usesInbox: false,
       steps: [
         {
+          title: '初始狀態（消費端未啟用 Inbox 去重）',
+          tag: 'STEP 0 初始基準',
+          tagTone: '',
+          narTone: '',
+          desc: '系統處於初始基準：DB A 與 DB B 皆為 v0（apply_count = 0），outbox_messages 為空；注意此情境刻意關閉 DB B 的 inbox_messages 去重防線。',
+          impact: '將演示為何「只有 Outbox 不夠」，一旦重送仍會造成重複套用。',
+          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0 (Inbox DISABLED), apply_count = 0',
+          activeNodes: [],
+          verdict: { tone: '', text: '初始狀態（準備演練）' },
+          state: makeState({
+            inboxSeen: 'DISABLED'
+          })
+        },
+        {
           title: 'TX A 原子寫入 DB A 與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 正確套用了 Transactional Outbox，原子寫入 entity_state(v2) 與 outbox_messages(msg-001, PENDING)。',
+          desc: 'Service A 正確套用了 Transactional Outbox，原子寫入 entity_state(v1) 與 outbox_messages(msg-001, PENDING)。',
           impact: '生產端不會遺失事件，但消費端 DB B 此情境未建立 inbox_messages 去重防線。',
-          log: 'TX A COMMIT: entity_state=v2, outbox_messages(msg-001, PENDING)',
+          log: 'TX A COMMIT: entity_state=v1, outbox_messages(msg-001, PENDING)',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'TX A Commit', tone: 'accent' },
@@ -1057,7 +1502,7 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v2',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
@@ -1068,21 +1513,102 @@
           })
         },
         {
+          title: 'Outbox Relay 讀取已提交的 PENDING 事件',
+          tag: '非同步擷取',
+          tagTone: 'accent',
+          narTone: '',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 透過 CDC 自 DB A WAL 讀取到 msg-001。'
+              : 'Outbox Relay 輪詢領取 DB A 中 status = PENDING 的 msg-001。';
+          },
+          impact: '準備發布至 Message Broker。',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Relay [CDC] 擷取到 msg-001 (status = PENDING)'
+              : 'Relay [Polling] 領取到 msg-001 (status = PENDING)';
+          },
+          activeNodes: ['dbA', 'relay'],
+          edge: {
+            from: 'dbA',
+            to: 'relay',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Tail WAL' : 'SKIP LOCKED';
+            },
+            tone: 'accent'
+          },
+          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          verdict: { tone: '', text: '演練進行中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-changed',
+            outboxPill: 'READING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'FETCHED',
+            inboxSeen: 'DISABLED'
+          })
+        },
+        {
           title: 'Relay 投遞 msg-001 至 Broker',
           tag: 'At-Least-Once',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Outbox Relay 將 msg-001 投遞至 Message Broker 並標記進度為 PUBLISHED。',
-          impact: '生產端保證至少送達一次。',
-          log: 'Relay 已發布 msg-001 並標記 PUBLISHED',
-          activeNodes: ['dbA', 'relay', 'broker'],
+          desc: 'Outbox Relay 將 msg-001 投遞至 Message Broker 並取得確認，準備更新 outbox_messages。',
+          impact: '生產端保證至少送達一次，目前 outbox_messages 仍為 PENDING。',
+          log: 'Relay 已投遞 msg-001 至 Broker（準備更新 outbox_messages）',
+          activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish', tone: 'accent' },
           packet: { from: 'relay', to: 'broker', label: 'msg-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-changed',
+            outboxPill: 'PENDING',
+            outboxId: 'msg-001',
+            outboxStatus: 'PENDING',
+            outboxRelay: 'PUBLISHING',
+            brokerCard: 'is-changed',
+            brokerPill: 'ENQUEUED',
+            brokerMsg: 'msg-001 (v1)',
+            brokerState: 'IN_FLIGHT',
+            brokerAck: 'PENDING',
+            inboxSeen: 'DISABLED'
+          })
+        },
+        {
+          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          tag: '更新為 PUBLISHED',
+          tagTone: 'ok',
+          narTone: 'ok',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 提交 CDC Offset 並同步將 DB A 的 outbox_messages.status 更新為 PUBLISHED。'
+              : 'Outbox Relay 回寫 DB A，將 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
+          },
+          impact: '生產端已完成可靠發送與標記。',
+          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          activeNodes: ['relay', 'dbA'],
+          edge: {
+            from: 'relay',
+            to: 'dbA',
+            label: function (relayMode) {
+              return relayMode === 'cdc' ? 'Offset+PUBLISHED' : 'UPDATE PUBLISHED';
+            },
+            tone: 'ok'
+          },
+          packet: { from: 'relay', to: 'dbA', label: 'PUBLISHED', tone: 'ok' },
+          verdict: { tone: '', text: '演練進行中' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1091,7 +1617,7 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING',
             inboxSeen: 'DISABLED'
@@ -1111,8 +1637,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1121,7 +1647,7 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxSeen: 'DISABLED'
@@ -1132,9 +1658,9 @@
           tag: '首次套用',
           tagTone: 'ok',
           narTone: '',
-          desc: 'Service B 更新 consumer_state 至 v2（apply_count = 1）並提交 DB B，但沒有同步紀錄任何 message_id 去重指紋。',
+          desc: 'Service B 更新 consumer_state 至 v1（apply_count = 1）並提交 DB B，但沒有同步紀錄任何 message_id 去重指紋。',
           impact: '第一次結果看起來正確，然而風險尚未引爆。',
-          log: 'DB B COMMIT: consumer_state=v2, apply_count = 1（無 inbox_messages 紀錄）',
+          log: 'DB B COMMIT: consumer_state=v1, apply_count = 1（無 inbox_messages 紀錄）',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'apply #1', tone: 'accent' },
@@ -1142,8 +1668,8 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1152,13 +1678,13 @@
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001',
+            brokerMsg: 'msg-001 (v1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-warn',
             inboxPill: 'NO DEDUP',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
@@ -1176,8 +1702,8 @@
           verdict: { tone: 'warn', text: '⚡ Broker 準備重送' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1192,7 +1718,41 @@
             inboxCard: 'is-warn',
             inboxPill: 'VULNERABLE',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
+            applyCount: '1'
+          })
+        },
+        {
+          title: 'Broker 重送 msg-001 (#2) 給無去重的 Service B',
+          tag: '重送抵達',
+          tagTone: 'warn',
+          narTone: 'warn',
+          desc: 'Broker 重新派送 msg-001 (#2) 至 Service B，由於缺乏 Inbox 紀錄，Service B 將其視為全新請求。',
+          impact: '消費端即將重複套用同一個事件。',
+          log: 'Broker 重送 msg-001 (#2) 至 Service B（無 Inbox 防線）',
+          activeNodes: ['broker', 'svcB'],
+          edge: { from: 'broker', to: 'svcB', label: 'Retry #2', tone: 'warn' },
+          packet: { from: 'broker', to: 'svcB', label: 'dup #2', tone: 'warn' },
+          verdict: { tone: 'warn', text: '⚡ 重送封包進入 Service B' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'v1',
+            entityVer: 'v1',
+            entityTx: 'COMMITTED',
+            outboxCard: 'is-ok',
+            outboxPill: 'PUBLISHED',
+            outboxId: 'msg-001',
+            outboxStatus: 'PUBLISHED',
+            outboxRelay: 'DONE',
+            brokerCard: 'is-warn',
+            brokerPill: 'DELIVERED #2',
+            brokerMsg: 'msg-001 (#2)',
+            brokerState: 'UNACKED',
+            brokerAck: 'WAITING',
+            inboxCard: 'is-warn',
+            inboxPill: 'NO DEDUP',
+            inboxSeen: 'DISABLED',
+            consumerVer: 'v1',
             applyCount: '1'
           })
         },
@@ -1201,10 +1761,10 @@
           tag: '❌ 重複套用',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Broker 重送 msg-001 (#2) 抵達 Service B。因為沒有 inbox_messages 去重檢查，Service B 再次執行變更邏輯，導致 apply_count 累加為 2！',
+          desc: '因為沒有 inbox_messages 去重檢查，Service B 再次對 DB B 執行變更邏輯，導致 apply_count 累加為 2！',
           impact: '若消費端包含累加計算或觸發副作用，數據已被永久污染。',
           log: 'ERROR: 缺乏 Inbox 攔截，msg-001 (#2) 再次套用狀態變更 (apply_count = 2)',
-          activeNodes: ['broker', 'svcB', 'dbB'],
+          activeNodes: ['svcB', 'dbB'],
           faultNode: 'dbB',
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'RE-APPLY #2!', tone: 'danger' },
@@ -1212,8 +1772,8 @@
           verdict: { tone: 'danger', text: '❌ 狀態異常：重複套用（apply_count = 2）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1228,25 +1788,27 @@
             inboxCard: 'is-danger',
             inboxPill: 'DUP APPLIED',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '2 (重複!)'
           })
         },
         {
-          title: '結論：只有 Outbox 不夠，必須與 Inbox 雙向合圍',
+          title: '回傳 ACK 後結論：只有 Outbox 不夠，必須與 Inbox 合圍',
           tag: '❌ 狀態異常',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '即使最後 Service B 成功送出 ACK 清空 Broker，DB B 的 apply_count 已停留在 2。Outbox 只解決「不漏發」，「不重做」必須交給 Inbox 或自然冪等完成。',
+          desc: 'Service B 送出 ACK 清空 Broker，但 DB B 的 apply_count 已停留在 2。Outbox 只解決「不漏發」，「不重做」必須交給 Inbox 或自然冪等完成。',
           impact: '完整防線缺一不可：Outbox 負責生產端 At-Least-Once，Inbox 負責將其收斂為 Effectively-Once。',
-          log: 'FINAL: 僅有 Outbox 無 Inbox 去重，導致 apply_count = 2 重複副作用',
-          activeNodes: ['dbA', 'dbB'],
+          log: 'FINAL: Service B 送出 ACK，但 DB B apply_count = 2（重複副作用已發生）',
+          activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
           faultNode: 'dbB',
+          edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
+          packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
           verdict: { tone: 'danger', text: '❌ 狀態異常：重複套用（apply_count = 2）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v2',
-            entityVer: 'v2',
+            entityPill: 'v1',
+            entityVer: 'v1',
             entityTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
@@ -1261,7 +1823,7 @@
             inboxCard: 'is-danger',
             inboxPill: 'CORRUPTED',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v2',
+            consumerVer: 'v1',
             applyCount: '2 (異常!)'
           })
         }
@@ -1297,7 +1859,7 @@
   function applyValueTone(el, valText) {
     if (!el) return;
     el.classList.remove('is-danger', 'is-ok', 'is-warn');
-    if (/2 \(|ROLLED_BACK|LOST|幻覺|錯誤/.test(valText)) {
+    if (/2 \(|ROLLED_BACK|LOST|幻覺|錯誤|\(舊\)/.test(valText)) {
       el.classList.add('is-danger');
     } else if (/blocked|CONSISTENT|COMMITTED|PUBLISHED|ACKED|CLEARED/.test(valText)) {
       el.classList.add('is-ok');
@@ -1341,7 +1903,7 @@
 
   function renderVerdict(step) {
     if (!verdictBadgeEl) return;
-    verdictBadgeEl.className = 'ka-tag';
+    verdictBadgeEl.className = 'ka-tag oi-sim-toolbar__verdict';
     if (step.verdict && step.verdict.tone) {
       verdictBadgeEl.classList.add('ka-tag--' + step.verdict.tone);
     }
@@ -1350,12 +1912,13 @@
 
   function renderNarrativeAndLog(scenario, stepIdx) {
     var step = scenario.steps[stepIdx];
+    var lastStep = Math.max(0, scenario.steps.length - 1);
     narEl.className = 'ka-narrative';
     if (step.narTone) {
       narEl.classList.add('ka-narrative--' + step.narTone);
     }
 
-    narStepEl.textContent = 'STEP ' + (stepIdx + 1) + ' / ' + scenario.steps.length;
+    narStepEl.textContent = 'STEP ' + stepIdx + ' / ' + lastStep;
     narTitleEl.textContent = step.title;
     narTagEl.className = 'ka-tag';
     if (step.tagTone) {
@@ -1369,7 +1932,7 @@
       var lines = [];
       for (var i = 0; i <= stepIdx; i++) {
         var s = scenario.steps[i];
-        lines.push('[' + (i + 1) + '/' + scenario.steps.length + '] ' + resolveText(s.log));
+        lines.push('[' + i + '/' + lastStep + '] ' + resolveText(s.log));
       }
       logEl.textContent = lines.join('\n');
       logEl.scrollTop = logEl.scrollHeight;
@@ -1451,7 +2014,7 @@
   function drawPillLabel(ctx, x, y, text, color, fill, border, canvasWidth) {
     if (!text) return;
     ctx.save();
-    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.font = '600 11px "JetBrains Mono", "Noto Sans TC", sans-serif';
     var metrics = ctx.measureText(text);
     var padX = 8;
     var w = metrics.width + padX * 2;
@@ -1505,7 +2068,7 @@
       };
     }
 
-    var compHeight = 576;
+    var compHeight = 608;
     var cBoxW = Math.min(200, Math.max(140, width - 68));
     var cBoxH = 44;
     var cx = width / 2;
@@ -1518,11 +2081,11 @@
       boxH: cBoxH,
       nodes: {
         svcA: { x: cx, y: 56, title: 'Service A', sub: 'Producer' },
-        dbA: { x: cx, y: 142, title: 'DB A', sub: 'state + outbox' },
-        relay: { x: cx, y: 244, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
-        broker: { x: cx, y: 334, title: 'Message Broker', sub: 'Queue / Topic' },
-        svcB: { x: cx, y: 436, title: 'Service B', sub: 'Consumer' },
-        dbB: { x: cx, y: 522, title: 'DB B', sub: 'inbox + state' }
+        dbA: { x: cx, y: 150, title: 'DB A', sub: 'state + outbox' },
+        relay: { x: cx, y: 256, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
+        broker: { x: cx, y: 354, title: 'Message Broker', sub: 'Queue / Topic' },
+        svcB: { x: cx, y: 460, title: 'Service B', sub: 'Consumer' },
+        dbB: { x: cx, y: 554, title: 'DB B', sub: 'inbox + state' }
       }
     };
   }
@@ -1594,7 +2157,8 @@
     var v0 = { x: a.x, y: isDown ? a.y + hh : a.y - hh };
     var v1 = { x: b.x, y: isDown ? b.y - hh : b.y + hh };
     var vMid = { x: a.x, y: (v0.y + v1.y) / 2 };
-    return { p0: v0, cp: vMid, p1: v1, labelPos: vMid };
+    var labelY = v0.y + (v1.y - v0.y) * 0.36;
+    return { p0: v0, cp: vMid, p1: v1, labelPos: { x: a.x, y: labelY } };
   }
 
   function drawCanvas() {

@@ -154,6 +154,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.55rem;
+  max-width: 100%;
+  min-width: 0;
   transition: opacity 0.16s ease;
 }
 
@@ -171,6 +173,13 @@
 .oi-sim-toolbar__hint {
   font-size: 0.78rem;
   color: var(--ka-muted);
+}
+
+.oi-sim-toolbar__verdict {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: var(--ka-radius-sm);
 }
 
 .oi-state-grid {
