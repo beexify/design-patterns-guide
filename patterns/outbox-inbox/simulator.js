@@ -9,19 +9,32 @@
   var KA = root.KA;
   if (!KA) return;
 
+  var simCardEl = document.getElementById('oi-sim-card');
+  var backdropEl = document.getElementById('oi-sim-backdrop');
   var canvas = document.getElementById('oi-stage-canvas');
   var playbackHost = document.getElementById('oi-playback');
-  var scenarioTabsEl = document.getElementById('oi-scenario-tabs');
+  var scenarioSelectEl = document.getElementById('oi-scenario-select');
+  var scenarioPrevEl = document.getElementById('oi-scenario-prev');
+  var scenarioNextEl = document.getElementById('oi-scenario-next');
+  var relayGroupEl = document.getElementById('oi-relay-group');
   var relayModeEl = document.getElementById('oi-relay-mode');
   var relayHintEl = document.getElementById('oi-relay-hint');
+  var expandBtnEl = document.getElementById('oi-expand-btn');
+  var expandIconEl = document.getElementById('oi-expand-icon');
+  var expandLabelEl = document.getElementById('oi-expand-label');
   var verdictBadgeEl = document.getElementById('oi-verdict-badge');
 
+  var inspectorTabsEl = document.getElementById('oi-inspector-tabs');
+  var panelNarrativeEl = document.getElementById('oi-panel-narrative');
+  var panelLogEl = document.getElementById('oi-panel-log');
   var narEl = document.getElementById('oi-narrative');
   var narStepEl = document.getElementById('oi-nar-step');
+  var narStepFocusEl = document.getElementById('oi-nar-step-focus');
   var narTitleEl = document.getElementById('oi-nar-title');
   var narTagEl = document.getElementById('oi-nar-tag');
   var narDescEl = document.getElementById('oi-nar-desc');
   var narImpactEl = document.getElementById('oi-nar-impact');
+  var logCountEl = document.getElementById('oi-log-count');
   var logEl = document.getElementById('oi-log');
 
   if (!canvas || !playbackHost) return;
@@ -1834,6 +1847,8 @@
   var currentScenarioIdx = 0;
   var currentStepIdx = 0;
   var relayMode = 'polling';
+  var activeInspectorTab = 'narrative';
+  var isExpanded = false;
   var playback = null;
 
   var animRafId = null;
@@ -1903,22 +1918,80 @@
 
   function renderVerdict(step) {
     if (!verdictBadgeEl) return;
-    verdictBadgeEl.className = 'ka-tag oi-sim-toolbar__verdict';
+    verdictBadgeEl.className = 'ka-tag oi-verdict-badge';
     if (step.verdict && step.verdict.tone) {
       verdictBadgeEl.classList.add('ka-tag--' + step.verdict.tone);
     }
     verdictBadgeEl.textContent = (step.verdict && step.verdict.text) || '演練進行中';
   }
 
+  function syncInspectorView() {
+    if (panelNarrativeEl && panelLogEl) {
+      if (isExpanded) {
+        panelNarrativeEl.hidden = false;
+        panelLogEl.hidden = false;
+      } else {
+        panelNarrativeEl.hidden = activeInspectorTab !== 'narrative';
+        panelLogEl.hidden = activeInspectorTab !== 'log';
+      }
+    }
+
+    if (inspectorTabsEl) {
+      var tabs = inspectorTabsEl.querySelectorAll('[data-oi-inspector-tab]');
+      for (var i = 0; i < tabs.length; i++) {
+        var btn = tabs[i];
+        var isMatch = btn.dataset.oiInspectorTab === activeInspectorTab;
+        btn.classList.toggle('is-active', isMatch);
+        btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+      }
+    }
+  }
+
+  function setExpanded(nextState, restoreFocus) {
+    isExpanded = !!nextState;
+    if (simCardEl) {
+      simCardEl.classList.toggle('is-expanded', isExpanded);
+    }
+    if (backdropEl) {
+      backdropEl.hidden = !isExpanded;
+    }
+    document.body.classList.toggle('oi-sim-focus-open', isExpanded);
+
+    if (expandBtnEl) {
+      expandBtnEl.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    }
+    if (expandIconEl) {
+      expandIconEl.textContent = isExpanded ? '✕' : '⤢';
+    }
+    if (expandLabelEl) {
+      expandLabelEl.textContent = isExpanded ? '收合全寬' : '專注全寬';
+    }
+
+    syncInspectorView();
+    root.requestAnimationFrame(function () {
+      drawCanvas();
+      if (isExpanded && logEl) {
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+    });
+
+    if (!isExpanded && restoreFocus && expandBtnEl) {
+      expandBtnEl.focus();
+    }
+  }
+
   function renderNarrativeAndLog(scenario, stepIdx) {
     var step = scenario.steps[stepIdx];
     var lastStep = Math.max(0, scenario.steps.length - 1);
-    narEl.className = 'ka-narrative';
+    narEl.className = 'ka-narrative oi-narrative';
     if (step.narTone) {
       narEl.classList.add('ka-narrative--' + step.narTone);
     }
 
-    narStepEl.textContent = 'STEP ' + stepIdx + ' / ' + lastStep;
+    narStepEl.textContent = stepIdx + '/' + lastStep;
+    if (narStepFocusEl) {
+      narStepFocusEl.textContent = 'STEP ' + stepIdx + ' / ' + lastStep;
+    }
     narTitleEl.textContent = step.title;
     narTagEl.className = 'ka-tag';
     if (step.tagTone) {
@@ -1928,28 +2001,58 @@
     narDescEl.textContent = resolveText(step.desc);
     narImpactEl.textContent = '架構影響：' + step.impact;
 
+    if (logCountEl) {
+      logCountEl.textContent = String(stepIdx + 1);
+    }
+
     if (logEl) {
-      var lines = [];
+      logEl.textContent = '';
+      var frag = document.createDocumentFragment();
       for (var i = 0; i <= stepIdx; i++) {
         var s = scenario.steps[i];
-        lines.push('[' + i + '/' + lastStep + '] ' + resolveText(s.log));
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'oi-log-row';
+        if (s.tagTone === 'ok' || s.tagTone === 'warn' || s.tagTone === 'danger') {
+          row.classList.add('is-' + s.tagTone);
+        }
+        if (i === stepIdx) {
+          row.classList.add('is-current');
+          row.setAttribute('aria-current', 'step');
+        }
+        row.dataset.stepIdx = String(i);
+
+        var stepSpan = document.createElement('span');
+        stepSpan.className = 'oi-log-row__step';
+        stepSpan.textContent = '[' + i + '/' + lastStep + ']';
+
+        var textSpan = document.createElement('span');
+        textSpan.className = 'oi-log-row__text';
+        textSpan.textContent = resolveText(s.log);
+
+        row.appendChild(stepSpan);
+        row.appendChild(textSpan);
+        frag.appendChild(row);
       }
-      logEl.textContent = lines.join('\n');
+      logEl.appendChild(frag);
       logEl.scrollTop = logEl.scrollHeight;
     }
   }
 
   function updateRelayHint(scenario) {
-    var relayGroup = relayModeEl ? relayModeEl.parentElement : null;
-    if (relayGroup) {
-      relayGroup.classList.toggle('is-inactive', !scenario.usesRelay);
+    if (relayGroupEl) {
+      relayGroupEl.classList.toggle('is-inactive', !scenario.usesRelay);
     }
+    var hintText = scenario.usesRelay
+      ? relayMode === 'cdc'
+        ? '目前：CDC 串流讀取 WAL / Binlog'
+        : '目前：Polling 定期查詢 SKIP LOCKED'
+      : '此反例未使用 Outbox Relay（切換偏好仍會保留）';
     if (relayHintEl) {
-      relayHintEl.textContent = scenario.usesRelay
-        ? relayMode === 'cdc'
-          ? '目前：CDC 串流讀取 WAL / Binlog'
-          : '目前：Polling 定期查詢 SKIP LOCKED'
-        : '此反例未使用 Outbox Relay（切換偏好仍會保留）';
+      relayHintEl.textContent = hintText;
+    }
+    if (relayGroupEl) {
+      relayGroupEl.title = hintText;
     }
   }
 
@@ -2037,19 +2140,20 @@
   }
 
   function computeLayout(width) {
-    var isCompact = width < 700;
+    var isCompact = width < 660;
     if (!isCompact) {
-      var logicalHeight = 310;
+      var logicalHeight = isExpanded ? 286 : 224;
       var padX = 24;
-      var boxW = Math.min(126, Math.max(110, (width - padX * 2 - 190) / 4));
-      var boxH = 54;
+      var maxBoxW = isExpanded ? 142 : 128;
+      var boxW = Math.min(maxBoxW, Math.max(106, (width - padX * 2 - 170) / 4));
+      var boxH = isExpanded ? 52 : 44;
       var span = width - padX * 2 - boxW;
       var c0 = padX + boxW / 2;
       var c1 = c0 + span / 3;
       var c2 = c0 + (span * 2) / 3;
       var c3 = c0 + span;
-      var yTop = 90;
-      var yBot = 232;
+      var yTop = isExpanded ? 82 : 64;
+      var yBot = isExpanded ? 214 : 166;
 
       return {
         isCompact: false,
@@ -2068,9 +2172,9 @@
       };
     }
 
-    var compHeight = 608;
+    var compHeight = 560;
     var cBoxW = Math.min(200, Math.max(140, width - 68));
-    var cBoxH = 44;
+    var cBoxH = 42;
     var cx = width / 2;
 
     return {
@@ -2080,12 +2184,12 @@
       boxW: cBoxW,
       boxH: cBoxH,
       nodes: {
-        svcA: { x: cx, y: 56, title: 'Service A', sub: 'Producer' },
-        dbA: { x: cx, y: 150, title: 'DB A', sub: 'state + outbox' },
-        relay: { x: cx, y: 256, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
-        broker: { x: cx, y: 354, title: 'Message Broker', sub: 'Queue / Topic' },
-        svcB: { x: cx, y: 460, title: 'Service B', sub: 'Consumer' },
-        dbB: { x: cx, y: 554, title: 'DB B', sub: 'inbox + state' }
+        svcA: { x: cx, y: 48, title: 'Service A', sub: 'Producer' },
+        dbA: { x: cx, y: 136, title: 'DB A', sub: 'state + outbox' },
+        relay: { x: cx, y: 234, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
+        broker: { x: cx, y: 326, title: 'Message Broker', sub: 'Queue / Topic' },
+        svcB: { x: cx, y: 424, title: 'Service B', sub: 'Consumer' },
+        dbB: { x: cx, y: 512, title: 'DB B', sub: 'inbox + state' }
       }
     };
   }
@@ -2110,32 +2214,34 @@
       if (fromKey === 'dbA' && toKey === 'relay') {
         var p0 = { x: a.x + hw * 0.45, y: a.y - hh };
         var p1 = { x: b.x, y: b.y + hh };
-        var cp = { x: (p0.x + p1.x) / 2 + 12, y: (p0.y + p1.y) / 2 + 12 };
+        var cp = { x: (p0.x + p1.x) / 2 + 12, y: (p0.y + p1.y) / 2 + 10 };
         var mid = quadPoint(p0, cp, p1, 0.5);
-        return { p0: p0, cp: cp, p1: p1, labelPos: { x: mid.x + 8, y: mid.y + 10 } };
+        return { p0: p0, cp: cp, p1: p1, labelPos: { x: mid.x + 8, y: mid.y + 8 } };
       }
       if (fromKey === 'relay' && toKey === 'dbA') {
         var r0 = { x: a.x, y: a.y + hh };
         var r1 = { x: b.x + hw * 0.45, y: b.y - hh };
-        var rcp = { x: (r0.x + r1.x) / 2 + 12, y: (r0.y + r1.y) / 2 + 12 };
+        var rcp = { x: (r0.x + r1.x) / 2 + 12, y: (r0.y + r1.y) / 2 + 10 };
         var rmid = quadPoint(r0, rcp, r1, 0.5);
-        return { p0: r0, cp: rcp, p1: r1, labelPos: { x: rmid.x + 8, y: rmid.y + 10 } };
+        return { p0: r0, cp: rcp, p1: r1, labelPos: { x: rmid.x + 8, y: rmid.y + 8 } };
       }
       if (fromKey === 'svcA' && toKey === 'broker') {
         var s0 = { x: a.x, y: a.y - hh };
         var s1 = { x: b.x, y: b.y - hh };
-        var scp = { x: (s0.x + s1.x) / 2, y: 18 };
-        return { p0: s0, cp: scp, p1: s1, labelPos: { x: scp.x, y: 30 } };
+        var cpY = Math.max(6, a.y - hh - (isExpanded ? 42 : 36));
+        var scp = { x: (s0.x + s1.x) / 2, y: cpY };
+        return { p0: s0, cp: scp, p1: s1, labelPos: { x: scp.x, y: isExpanded ? 24 : 15 } };
       }
       if (fromKey === 'svcB' && toKey === 'broker') {
-        var k0 = { x: a.x - hw, y: a.y + 12 };
-        var k1 = { x: b.x + hw, y: b.y + 12 };
-        var kcp = { x: (k0.x + k1.x) / 2, y: a.y + 66 };
-        return { p0: k0, cp: kcp, p1: k1, labelPos: { x: kcp.x, y: a.y + 52 } };
+        var k0 = { x: a.x - hw, y: a.y + hh * 0.36 };
+        var k1 = { x: b.x + hw, y: b.y + hh * 0.36 };
+        var midRowY = (n.svcA.y + n.dbA.y) / 2;
+        var kcp = { x: (k0.x + k1.x) / 2, y: midRowY + 14 };
+        return { p0: k0, cp: kcp, p1: k1, labelPos: { x: kcp.x, y: midRowY + 2 } };
       }
       var h0 = { x: a.x + hw, y: a.y };
       var h1 = { x: b.x - hw, y: b.y };
-      return { p0: h0, cp: { x: (h0.x + h1.x) / 2, y: a.y }, p1: h1, labelPos: { x: (h0.x + h1.x) / 2, y: a.y - 24 } };
+      return { p0: h0, cp: { x: (h0.x + h1.x) / 2, y: a.y }, p1: h1, labelPos: { x: (h0.x + h1.x) / 2, y: a.y - hh - 10 } };
     }
 
     // Compact Single-Column Vertical Mobile Routes
@@ -2200,7 +2306,7 @@
 
     // Draw Local ACID Transaction Boundaries (TX A / TX B)
     function drawTxBoundary(nodeA, nodeB, label, active) {
-      var pad = layout.isCompact ? 10 : 12;
+      var pad = layout.isCompact ? 8 : isExpanded ? 11 : 9;
       var minX = Math.min(nodeA.x, nodeB.x) - hw - pad;
       var maxX = Math.max(nodeA.x, nodeB.x) + hw + pad;
       var minY = Math.min(nodeA.y, nodeB.y) - hh - pad;
@@ -2227,7 +2333,7 @@
       ctx.fillStyle = active ? palette.accent : palette.muted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      var labelY = layout.isCompact && label.indexOf('TX A') === 0 ? minY - 11 : maxY + 12;
+      var labelY = layout.isCompact && label.indexOf('TX A') === 0 ? minY - 10 : maxY + 11;
       ctx.fillText(label, (minX + maxX) / 2, labelY);
       ctx.restore();
     }
@@ -2336,11 +2442,11 @@
       ctx.textBaseline = 'middle';
       ctx.font = '700 12.5px "Plus Jakarta Sans", "Noto Sans TC", sans-serif';
       ctx.fillStyle = isFault ? palette.danger : palette.ink;
-      ctx.fillText(node.title, node.x, node.y - 8.5);
+      ctx.fillText(node.title, node.x, node.y - 8);
 
       ctx.font = '500 10.5px "JetBrains Mono", monospace';
       ctx.fillStyle = isFault ? palette.danger : isActive ? palette.accent : palette.muted;
-      ctx.fillText(subText, node.x, node.y + 9.5);
+      ctx.fillText(subText, node.x, node.y + 9);
       ctx.restore();
     });
 
@@ -2419,17 +2525,23 @@
     }
   }
 
+  function syncScenarioControls() {
+    if (scenarioSelectEl) {
+      scenarioSelectEl.value = String(currentScenarioIdx);
+    }
+    if (scenarioPrevEl) {
+      scenarioPrevEl.disabled = currentScenarioIdx <= 0;
+    }
+    if (scenarioNextEl) {
+      scenarioNextEl.disabled = currentScenarioIdx >= SCENARIOS.length - 1;
+    }
+  }
+
   function selectScenario(idx) {
     var parsed = Math.max(0, Math.min(SCENARIOS.length - 1, Number(idx) || 0));
     currentScenarioIdx = parsed;
     currentStepIdx = 0;
-
-    if (scenarioTabsEl) {
-      var tabs = scenarioTabsEl.querySelectorAll('[data-oi-scenario]');
-      for (var i = 0; i < tabs.length; i++) {
-        tabs[i].classList.toggle('is-active', Number(tabs[i].dataset.oiScenario) === currentScenarioIdx);
-      }
-    }
+    syncScenarioControls();
 
     if (playback) {
       playback.setStepCount(SCENARIOS[currentScenarioIdx].steps.length, true);
@@ -2451,12 +2563,24 @@
     }
   });
 
-  // Bind Scenario Tabs
-  if (scenarioTabsEl) {
-    scenarioTabsEl.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-oi-scenario]');
-      if (!btn) return;
-      selectScenario(btn.dataset.oiScenario);
+  // Bind Scenario Picker (Dropdown + Prev/Next)
+  if (scenarioSelectEl) {
+    scenarioSelectEl.addEventListener('change', function () {
+      selectScenario(scenarioSelectEl.value);
+    });
+  }
+  if (scenarioPrevEl) {
+    scenarioPrevEl.addEventListener('click', function () {
+      if (currentScenarioIdx > 0) {
+        selectScenario(currentScenarioIdx - 1);
+      }
+    });
+  }
+  if (scenarioNextEl) {
+    scenarioNextEl.addEventListener('click', function () {
+      if (currentScenarioIdx < SCENARIOS.length - 1) {
+        selectScenario(currentScenarioIdx + 1);
+      }
     });
   }
 
@@ -2475,6 +2599,61 @@
       renderAll(false);
     });
   }
+
+  // Bind Inspector Tabs & Clickable Trace Log
+  if (inspectorTabsEl) {
+    inspectorTabsEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-oi-inspector-tab]');
+      if (!btn) return;
+      activeInspectorTab = btn.dataset.oiInspectorTab === 'log' ? 'log' : 'narrative';
+      syncInspectorView();
+    });
+  }
+
+  if (logEl) {
+    logEl.addEventListener('click', function (e) {
+      var row = e.target.closest('[data-step-idx]');
+      if (!row || !playback) return;
+      var targetStep = Number(row.dataset.stepIdx);
+      if (isNaN(targetStep)) return;
+      playback.pause();
+      playback.goTo(targetStep, 'log');
+    });
+  }
+
+  // Bind Focus Full-Width Mode & Keyboard Shortcuts
+  if (expandBtnEl) {
+    expandBtnEl.addEventListener('click', function () {
+      setExpanded(!isExpanded, false);
+    });
+  }
+
+  if (backdropEl) {
+    backdropEl.addEventListener('click', function () {
+      setExpanded(false, true);
+    });
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (!isExpanded) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setExpanded(false, true);
+      return;
+    }
+    var tag = e.target && e.target.tagName;
+    if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (playback) playback.prev();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (playback) playback.next();
+    } else if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A') {
+      e.preventDefault();
+      if (playback) playback.toggle();
+    }
+  });
 
   // Theme & Viewport Resize Listeners
   root.addEventListener('ka:themechange', function () {
@@ -2496,5 +2675,8 @@
   }
 
   // Initial render
+  syncScenarioControls();
+  syncInspectorView();
   playback.goTo(0, 'init');
 })(window);
+

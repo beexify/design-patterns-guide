@@ -252,162 +252,179 @@
             </p>
           </div>
 
-          <div class="ka-card">
-            <div class="ka-scenario-tabs" id="oi-scenario-tabs" role="group" aria-label="選擇模擬演練情境">
-              <button type="button" class="ka-scenario-tab is-active" data-oi-scenario="0">
-                <span class="ka-scenario-tab__type ka-scenario-tab__type--bad">❌ 反例 01</span>
-                <span class="ka-scenario-tab__name">直寫 DB A 後發 Broker（視窗中斷）</span>
-              </button>
-              <button type="button" class="ka-scenario-tab" data-oi-scenario="1">
-                <span class="ka-scenario-tab__type ka-scenario-tab__type--bad">❌ 反例 02</span>
-                <span class="ka-scenario-tab__name">先發 Broker 後寫 DB A（交易回滾）</span>
-              </button>
-              <button type="button" class="ka-scenario-tab" data-oi-scenario="2">
-                <span class="ka-scenario-tab__type ka-scenario-tab__type--good">✅ 正確 03</span>
-                <span class="ka-scenario-tab__name">Outbox + Inbox 標準端到端流程</span>
-              </button>
-              <button type="button" class="ka-scenario-tab" data-oi-scenario="3">
-                <span class="ka-scenario-tab__type ka-scenario-tab__type--warn">⚡ 故障注入 04</span>
-                <span class="ka-scenario-tab__name">Relay 投遞後、標記進度前中斷</span>
-              </button>
-              <button type="button" class="ka-scenario-tab" data-oi-scenario="4">
-                <span class="ka-scenario-tab__type ka-scenario-tab__type--warn">⚡ 故障注入 05</span>
-                <span class="ka-scenario-tab__name">Service B 提交後、ACK 前中斷</span>
-              </button>
-              <button type="button" class="ka-scenario-tab" data-oi-scenario="5">
-                <span class="ka-scenario-tab__type ka-scenario-tab__type--bad">❌ 反例 06</span>
-                <span class="ka-scenario-tab__name">僅有 Outbox、缺少 Inbox 去重</span>
-              </button>
-            </div>
-
-            <div class="oi-sim-toolbar" role="region" aria-label="Relay 模式與一致性即時判定">
-              <div class="oi-sim-toolbar__group">
-                <span class="oi-sim-toolbar__label">Relay 機制</span>
-                <div class="ka-segmented" id="oi-relay-mode" role="group" aria-label="切換 Outbox Relay 擷取方式">
-                  <button type="button" class="ka-segmented__btn is-active" data-relay="polling">Polling Publisher</button>
-                  <button type="button" class="ka-segmented__btn" data-relay="cdc">CDC (WAL Tailing)</button>
-                </div>
-                <span class="oi-sim-toolbar__hint" id="oi-relay-hint">此情境未啟用 Relay</span>
+          <div class="oi-sim-backdrop" id="oi-sim-backdrop" hidden></div>
+          <div class="ka-card oi-sim-card" id="oi-sim-card">
+            <!-- Band 1: Scenario Picker + Relay Mode + Focus Expand -->
+            <div class="oi-sim-topbar" role="region" aria-label="模擬情境與檢視控制">
+              <div class="oi-scenario-picker">
+                <button type="button" class="ka-btn ka-btn--sm oi-icon-btn" id="oi-scenario-prev" aria-label="上一個情境" title="上一個情境">‹</button>
+                <select class="ka-select oi-scenario-select" id="oi-scenario-select" aria-label="選擇模擬演練情境">
+                  <option value="0">❌ 反例 01：直寫 DB A 後發 Broker（視窗中斷）</option>
+                  <option value="1">❌ 反例 02：先發 Broker 後寫 DB A（交易回滾）</option>
+                  <option value="2">✅ 正確 03：Outbox + Inbox 標準端到端流程</option>
+                  <option value="3">⚡ 故障注入 04：Relay 投遞後、標記進度前中斷</option>
+                  <option value="4">⚡ 故障注入 05：Service B 提交後、ACK 前中斷</option>
+                  <option value="5">❌ 反例 06：僅有 Outbox、缺少 Inbox 去重</option>
+                </select>
+                <button type="button" class="ka-btn ka-btn--sm oi-icon-btn" id="oi-scenario-next" aria-label="下一個情境" title="下一個情境">›</button>
               </div>
-              <div class="oi-sim-toolbar__group">
-                <span class="oi-sim-toolbar__label">一致性驗證</span>
-                <span class="ka-tag oi-sim-toolbar__verdict" id="oi-verdict-badge">初始狀態（準備演練）</span>
+
+              <div class="oi-sim-topbar__right">
+                <div class="oi-relay-group" id="oi-relay-group">
+                  <span class="oi-sim-toolbar__label">Relay</span>
+                  <div class="ka-segmented oi-segmented-compact" id="oi-relay-mode" role="group" aria-label="切換 Outbox Relay 擷取方式">
+                    <button type="button" class="ka-segmented__btn is-active" data-relay="polling" title="Polling Publisher (SKIP LOCKED)">Polling</button>
+                    <button type="button" class="ka-segmented__btn" data-relay="cdc" title="CDC (WAL / Binlog Tailing)">CDC</button>
+                  </div>
+                  <span class="oi-sim-toolbar__hint" id="oi-relay-hint">此情境未啟用 Relay</span>
+                </div>
+
+                <button type="button" class="ka-btn ka-btn--sm oi-expand-btn" id="oi-expand-btn" aria-expanded="false" aria-controls="oi-sim-card">
+                  <span class="oi-expand-btn__icon" id="oi-expand-icon" aria-hidden="true">⤢</span>
+                  <span id="oi-expand-label">專注全寬</span>
+                </button>
               </div>
             </div>
 
-            <div id="oi-playback"></div>
+            <!-- Band 2: Playback Bar -->
+            <div class="oi-playback-wrap">
+              <div id="oi-playback"></div>
+            </div>
 
-            <div class="ka-stage">
-              <div class="ka-legend" aria-label="畫布色彩圖例">
-                <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-accent)"></span>本地 ACID 邊界 / 資料流動</span>
-                <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-ok)"></span>已提交 / 去重攔截 / 最終一致</span>
-                <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-warn)"></span>故障重試 / 重送封包</span>
-                <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-danger)"></span>非原子裂縫 / 狀態分歧</span>
+            <!-- Band 3: Stage + 4-Panel State + Inspector -->
+            <div class="ka-stage oi-stage">
+              <div class="oi-stage-primary">
+                <div class="oi-stage-bar">
+                  <div class="ka-legend oi-legend" aria-label="畫布色彩圖例">
+                    <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-accent)"></span>本地 ACID / 流動</span>
+                    <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-ok)"></span>提交 / 去重 / 一致</span>
+                    <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-warn)"></span>故障重試 / 重送</span>
+                    <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-danger)"></span>非原子裂縫 / 分歧</span>
+                  </div>
+                  <span class="ka-tag oi-verdict-badge" id="oi-verdict-badge">初始狀態（準備演練）</span>
+                </div>
+
+                <div class="ka-canvas-wrap">
+                  <canvas id="oi-stage-canvas" aria-label="Transactional Outbox 與 Inbox 端到端互動拓撲畫布"></canvas>
+                </div>
+
+                <div class="oi-state-grid" aria-label="四區持久化狀態即時快照">
+                  <div class="oi-state-card" id="oi-card-entity">
+                    <div class="oi-state-card__head">
+                      <span class="oi-state-card__title">DB A · entity_state</span>
+                      <span class="oi-state-card__pill" id="oi-pill-entity">IDLE</span>
+                    </div>
+                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--entity">
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">entity_id</span>
+                        <span class="oi-kv-val" id="oi-val-entity-id">E-101</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">version</span>
+                        <span class="oi-kv-val" id="oi-val-entity-ver">v0</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">tx_state</span>
+                        <span class="oi-kv-val" id="oi-val-entity-tx">IDLE</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="oi-state-card" id="oi-card-outbox">
+                    <div class="oi-state-card__head">
+                      <span class="oi-state-card__title">DB A · outbox_messages</span>
+                      <span class="oi-state-card__pill" id="oi-pill-outbox">—</span>
+                    </div>
+                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--outbox">
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">message_id</span>
+                        <span class="oi-kv-val" id="oi-val-outbox-id">—</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">status</span>
+                        <span class="oi-kv-val" id="oi-val-outbox-status">—</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">relay_mode</span>
+                        <span class="oi-kv-val" id="oi-val-outbox-relay">NONE</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="oi-state-card" id="oi-card-broker">
+                    <div class="oi-state-card__head">
+                      <span class="oi-state-card__title">Message Broker</span>
+                      <span class="oi-state-card__pill" id="oi-pill-broker">EMPTY</span>
+                    </div>
+                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--broker">
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">queue_msg</span>
+                        <span class="oi-kv-val" id="oi-val-broker-msg">—</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">delivery</span>
+                        <span class="oi-kv-val" id="oi-val-broker-state">IDLE</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">ack_status</span>
+                        <span class="oi-kv-val" id="oi-val-broker-ack">—</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="oi-state-card" id="oi-card-inbox">
+                    <div class="oi-state-card__head">
+                      <span class="oi-state-card__title">DB B · inbox &amp; state</span>
+                      <span class="oi-state-card__pill" id="oi-pill-inbox">IDLE</span>
+                    </div>
+                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--inbox">
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">inbox_seen</span>
+                        <span class="oi-kv-val" id="oi-val-inbox-seen">NO</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">consumer_ver</span>
+                        <span class="oi-kv-val" id="oi-val-consumer-ver">v0</span>
+                      </div>
+                      <div class="oi-kv-cell">
+                        <span class="oi-kv-key">apply_count</span>
+                        <span class="oi-kv-val" id="oi-val-apply-count">0</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div class="ka-canvas-wrap">
-                <canvas id="oi-stage-canvas" aria-label="Transactional Outbox 與 Inbox 端到端互動拓撲畫布"></canvas>
-              </div>
-
-              <div class="oi-state-grid" aria-label="四區持久化狀態即時快照">
-                <div class="oi-state-card" id="oi-card-entity">
-                  <div class="oi-state-card__head">
-                    <span>DB A · entity_state</span>
-                    <span class="oi-state-card__pill" id="oi-pill-entity">IDLE</span>
+              <div class="oi-inspector" id="oi-inspector">
+                <div class="oi-inspector__head">
+                  <div class="oi-inspector__tabs" id="oi-inspector-tabs" role="tablist" aria-label="步驟說明與執行日誌切換">
+                    <button type="button" class="oi-inspector__tab is-active" role="tab" aria-selected="true" aria-controls="oi-panel-narrative" data-oi-inspector-tab="narrative">
+                      步驟解析 <span class="oi-inspector__badge" id="oi-nar-step">0/4</span>
+                    </button>
+                    <button type="button" class="oi-inspector__tab" role="tab" aria-selected="false" aria-controls="oi-panel-log" data-oi-inspector-tab="log">
+                      執行日誌 <span class="oi-inspector__badge" id="oi-log-count">1</span>
+                    </button>
                   </div>
-                  <div class="oi-state-card__body">
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">entity_id</span>
-                      <span class="oi-kv-val" id="oi-val-entity-id">E-101</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">version</span>
-                      <span class="oi-kv-val" id="oi-val-entity-ver">v0</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">tx_state</span>
-                      <span class="oi-kv-val" id="oi-val-entity-tx">IDLE</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="oi-state-card" id="oi-card-outbox">
-                  <div class="oi-state-card__head">
-                    <span>DB A · outbox_messages</span>
-                    <span class="oi-state-card__pill" id="oi-pill-outbox">—</span>
-                  </div>
-                  <div class="oi-state-card__body">
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">message_id</span>
-                      <span class="oi-kv-val" id="oi-val-outbox-id">—</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">status</span>
-                      <span class="oi-kv-val" id="oi-val-outbox-status">—</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">relay_mode</span>
-                      <span class="oi-kv-val" id="oi-val-outbox-relay">NONE</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="oi-state-card" id="oi-card-broker">
-                  <div class="oi-state-card__head">
-                    <span>Message Broker</span>
-                    <span class="oi-state-card__pill" id="oi-pill-broker">EMPTY</span>
-                  </div>
-                  <div class="oi-state-card__body">
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">queue_msg</span>
-                      <span class="oi-kv-val" id="oi-val-broker-msg">—</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">delivery</span>
-                      <span class="oi-kv-val" id="oi-val-broker-state">IDLE</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">ack_status</span>
-                      <span class="oi-kv-val" id="oi-val-broker-ack">—</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="oi-state-card" id="oi-card-inbox">
-                  <div class="oi-state-card__head">
-                    <span>DB B · inbox &amp; state</span>
-                    <span class="oi-state-card__pill" id="oi-pill-inbox">IDLE</span>
-                  </div>
-                  <div class="oi-state-card__body">
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">inbox_seen</span>
-                      <span class="oi-kv-val" id="oi-val-inbox-seen">NO</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">consumer_ver</span>
-                      <span class="oi-kv-val" id="oi-val-consumer-ver">v0</span>
-                    </div>
-                    <div class="oi-kv-row">
-                      <span class="oi-kv-key">apply_count</span>
-                      <span class="oi-kv-val" id="oi-val-apply-count">0</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="ka-narrative" id="oi-narrative">
-                <div class="ka-narrative__head">
-                  <div class="ka-narrative__title-wrap">
-                    <span class="ka-narrative__step" id="oi-nar-step">STEP 0 / 4</span>
-                    <span class="ka-narrative__title" id="oi-nar-title">步驟標題</span>
-                  </div>
+                  <span class="oi-inspector__focus-label">步驟解析 <span class="oi-inspector__badge" id="oi-nar-step-focus">STEP 0 / 4</span></span>
                   <span class="ka-tag" id="oi-nar-tag">準備中</span>
                 </div>
-                <p class="ka-narrative__desc" id="oi-nar-desc">步驟說明載入中…</p>
-                <div class="ka-narrative__impact" id="oi-nar-impact">系統影響載入中…</div>
-              </div>
 
-              <div class="ka-log oi-mt-sm" id="oi-log" aria-live="polite"></div>
+                <div class="oi-inspector__panel" id="oi-panel-narrative" role="tabpanel">
+                  <div class="ka-narrative oi-narrative" id="oi-narrative">
+                    <div class="ka-narrative__title oi-narrative__title" id="oi-nar-title">步驟標題</div>
+                    <p class="ka-narrative__desc oi-narrative__desc" id="oi-nar-desc">步驟說明載入中…</p>
+                    <div class="ka-narrative__impact oi-narrative__impact" id="oi-nar-impact">系統影響載入中…</div>
+                  </div>
+                </div>
+
+                <div class="oi-inspector__panel oi-inspector__panel--log" id="oi-panel-log" role="tabpanel" hidden>
+                  <div class="oi-log-subhead">
+                    <span>執行軌跡日誌</span>
+                    <span class="oi-log-subhead__hint">點擊步驟可跳轉</span>
+                  </div>
+                  <div class="ka-log oi-log" id="oi-log" aria-live="polite"></div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
