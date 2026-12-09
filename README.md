@@ -13,7 +13,7 @@
 
 | 模式 | 中文名稱 | 分類 | 核心互動內容 | 連結 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Transactional Outbox & Inbox** | 發件箱與收件箱模式 | 分散式交易與一致性 | 6 種情境流程動畫（含雙寫反例與 `SIGKILL` 故障恢復）、`UUID × Timestamp` 2×2 去重盲區沙盒、4 種工程補救策略、.NET EF Core 實作與套件比較 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
+| **Transactional Outbox & Inbox** | 發件箱與收件箱模式 | 分散式交易與一致性 | 以「電商下單 → 倉儲出貨」貫穿全頁：寫入順序 A/B 動畫對照、6 情境故障注入模擬器（支援 Polling / CDC 切換與專注全寬）、PostgreSQL Schema 與 6 大工程陷阱防禦 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
 
 ---
 

@@ -44,49 +44,129 @@
   gap: 0.42rem;
 }
 
-/* Section 01: Non-Atomic Window Mini-Diagram */
-.oi-window-diagram {
+/* Section 01: Dual-Write Micro-Animation Cards */
+.oi-dw-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.oi-dw-stage {
+  background-color: var(--ka-recessed);
+  border: 1px solid var(--ka-border);
+  border-radius: var(--ka-radius-md);
+  padding: 0.6rem;
+  margin-bottom: 0.8rem;
+}
+
+.oi-dw-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
-  padding: 0.7rem 0.85rem;
-  margin-bottom: 0.85rem;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.oi-dw-play-btn {
+  height: 28px;
+  padding: 0.15rem 0.52rem;
+  font-size: 0.74rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.oi-dw-steps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.oi-dw-step-btn {
+  padding: 0.18rem 0.46rem;
   border-radius: var(--ka-radius-sm);
-  background-color: var(--ka-recessed);
   border: 1px solid var(--ka-border);
-  font-family: var(--ka-font-mono);
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.oi-window-step {
-  padding: 0.28rem 0.55rem;
-  border-radius: 4px;
   background-color: var(--ka-surface);
-  border: 1px solid var(--ka-border-strong);
+  color: var(--ka-ink-2);
+  font-family: var(--ka-font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.oi-dw-step-btn:hover {
+  border-color: var(--ka-border-strong);
   color: var(--ka-ink);
-  white-space: nowrap;
 }
 
-.oi-window-gap {
-  flex: 1 1 auto;
-  text-align: center;
-  padding: 0.24rem 0.5rem;
-  border-radius: 4px;
-  border: 1px dashed var(--ka-danger-border);
+.oi-dw-step-btn.is-active {
+  background-color: var(--ka-accent-soft);
+  border-color: var(--ka-accent-border);
+  color: var(--ka-accent);
+}
+
+.oi-dw-step-btn.is-active.is-warn {
+  background-color: var(--ka-warn-soft);
+  border-color: var(--ka-warn-border);
+  color: var(--ka-warn);
+}
+
+.oi-dw-step-btn.is-active.is-danger {
   background-color: var(--ka-danger-soft);
+  border-color: var(--ka-danger-border);
   color: var(--ka-danger);
-  white-space: nowrap;
 }
 
-@media (max-width: 520px) {
-  .oi-window-diagram {
-    flex-direction: column;
-    align-items: stretch;
-    text-align: center;
-  }
+.oi-dw-canvas-wrap {
+  background-color: var(--ka-surface);
+  border: 1px solid var(--ka-border);
+  border-radius: var(--ka-radius-sm);
+  overflow: hidden;
+}
+
+.oi-dw-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+}
+
+.oi-dw-caption {
+  margin-top: 0.5rem;
+  padding: 0.42rem 0.62rem;
+  border-radius: var(--ka-radius-sm);
+  background-color: var(--ka-surface);
+  border: 1px solid var(--ka-border);
+  border-left: 3px solid var(--ka-accent);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--ka-ink-2);
+  min-height: 3.1rem;
+}
+
+.oi-dw-caption.is-ok {
+  border-left-color: var(--ka-ok);
+}
+
+.oi-dw-caption.is-warn {
+  border-left-color: var(--ka-warn);
+}
+
+.oi-dw-caption.is-danger {
+  border-left-color: var(--ka-danger);
+  background-color: var(--ka-danger-soft);
+  color: var(--ka-ink);
+}
+
+.oi-dw-footer {
+  margin-top: auto;
+  padding-top: 0.85rem;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.oi-dw-jump {
+  width: 100%;
+  justify-content: center;
+  font-size: 0.8rem;
 }
 
 /* Section 02: Numbered Flow Steps */
@@ -358,11 +438,11 @@
 }
 
 .oi-kv-grid--entity {
-  grid-template-columns: 0.8fr 0.9fr 1.3fr;
+  grid-template-columns: 0.78fr 1.12fr 1.1fr;
 }
 
 .oi-kv-grid--outbox {
-  grid-template-columns: 0.85fr 0.9fr 1.45fr;
+  grid-template-columns: 0.82fr 0.92fr 1.46fr;
 }
 
 .oi-kv-grid--broker {
@@ -370,7 +450,7 @@
 }
 
 .oi-kv-grid--inbox {
-  grid-template-columns: 1.4fr 0.85fr 0.85fr;
+  grid-template-columns: 1.25fr 1.15fr 0.8fr;
 }
 
 .oi-kv-cell {

@@ -1,7 +1,7 @@
 /**
- * Transactional Outbox & Inbox — End-to-End Fault-Injection Simulator
+ * Transactional Outbox & Inbox — Interactive Dual-Write & Fault-Injection Simulator
  * Pure Vanilla JS using window.KA (setupHiDPICanvas, getPalette, createPlaybackController).
- * Domain-agnostic naming only: Service A, DB A, Outbox Relay, Message Broker, Service B, DB B.
+ * Unified Scenario: E-Commerce Checkout -> Warehouse Fulfillment (Order Service -> Shipping Service).
  */
 (function (root) {
   'use strict';
@@ -42,9 +42,9 @@
   var stateEls = {
     cardEntity: document.getElementById('oi-card-entity'),
     pillEntity: document.getElementById('oi-pill-entity'),
-    valEntityId: document.getElementById('oi-val-entity-id'),
-    valEntityVer: document.getElementById('oi-val-entity-ver'),
-    valEntityTx: document.getElementById('oi-val-entity-tx'),
+    valOrderId: document.getElementById('oi-val-order-id'),
+    valOrderStatus: document.getElementById('oi-val-order-status'),
+    valOrderTx: document.getElementById('oi-val-order-tx'),
 
     cardOutbox: document.getElementById('oi-card-outbox'),
     pillOutbox: document.getElementById('oi-pill-outbox'),
@@ -61,17 +61,17 @@
     cardInbox: document.getElementById('oi-card-inbox'),
     pillInbox: document.getElementById('oi-pill-inbox'),
     valInboxSeen: document.getElementById('oi-val-inbox-seen'),
-    valConsumerVer: document.getElementById('oi-val-consumer-ver'),
-    valApplyCount: document.getElementById('oi-val-apply-count')
+    valShipment: document.getElementById('oi-val-shipment'),
+    valShipCount: document.getElementById('oi-val-ship-count')
   };
 
   function makeState(overrides) {
     var base = {
       entityCard: '',
       entityPill: 'IDLE',
-      entityId: 'E-101',
-      entityVer: 'v0',
-      entityTx: 'IDLE',
+      orderId: 'ORD-101',
+      orderStatus: 'PENDING',
+      orderTx: 'IDLE',
 
       outboxCard: '',
       outboxPill: '—',
@@ -88,8 +88,8 @@
       inboxCard: '',
       inboxPill: 'IDLE',
       inboxSeen: 'NO',
-      consumerVer: 'v0',
-      applyCount: '0'
+      shipment: 'NONE',
+      shipCount: '0'
     };
     if (overrides) {
       Object.keys(overrides).forEach(function (k) {
@@ -102,18 +102,18 @@
   var SCENARIOS = [
     {
       id: 'direct-db-first',
-      title: '反例 01：直寫 DB A 後發 Broker（視窗中斷）',
+      title: '反例 01：先寫 Order DB 後發 Broker（視窗中斷 → 付錢沒出貨）',
       usesRelay: false,
       usesInbox: false,
       steps: [
         {
-          title: '初始狀態（雙方資料庫尚未處理任何變更）',
+          title: '初始狀態（顧客下單 ORD-101，尚未完成付款）',
           tag: 'STEP 0 初始基準',
           tagTone: '',
           narTone: '',
-          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，Message Broker 為空，DB B 的 consumer_state 為 v0（apply_count = 0）。',
-          impact: '本情境不使用 Outbox，將演示「先寫 DB A、再發布 Broker」的非原子視窗風險。',
-          log: 'INIT: DB A = v0, Broker = EMPTY, DB B = v0, apply_count = 0 (Outbox DISABLED)',
+          desc: '系統處於初始基準：Order DB 的訂單 ORD-101 為 PENDING（待付款），Message Broker 為空，Shipping DB 尚未開立任何出貨單（ship_count = 0）。',
+          impact: '本情境不使用 Outbox，將演示「先寫 Order DB、再發布 Broker」為何會導致顧客付了錢卻沒出貨。',
+          log: 'INIT: Order DB (ORD-101) = PENDING, Broker = EMPTY, 出貨單 = NONE, ship_count = 0 (Outbox DISABLED)',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
           state: makeState({
@@ -121,34 +121,34 @@
           })
         },
         {
-          title: 'Service A 寫入 DB A',
-          tag: 'TX A 執行中',
+          title: '訂單服務更新 Order DB 為已付款',
+          tag: 'Order TX 執行中',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 收到實體 E-101 的狀態推進請求（v0 → v1），開啟本地交易 TX A 更新 DB A 的 entity_state。',
-          impact: '此時尚未接觸 Message Broker，一切變更僅存在於 DB A 的未提交交易中。',
-          log: 'Service A 開啟本地交易，準備將 entity_state(E-101) 由 v0 更新為 v1',
+          desc: '顧客完成信用卡扣款後，訂單服務開啟本地交易，準備將 Order DB 中 ORD-101 的狀態由 PENDING 更新為 PAID。',
+          impact: '此時尚未通知 Message Broker，付款狀態僅存在於 Order DB 的未提交交易中。',
+          log: '訂單服務開啟本地交易，準備將 ORD-101 更新為 PAID',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
-          edge: { from: 'svcA', to: 'dbA', label: 'UPDATE v1', tone: 'accent' },
-          packet: { from: 'svcA', to: 'dbA', label: 'v1', tone: 'accent' },
+          edge: { from: 'svcA', to: 'dbA', label: 'UPDATE PAID', tone: 'accent' },
+          packet: { from: 'svcA', to: 'dbA', label: 'PAID', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-changed',
             entityPill: 'WRITING',
-            entityVer: 'v0 → v1',
-            entityTx: 'IN_PROGRESS',
+            orderStatus: 'PENDING → PAID',
+            orderTx: 'IN_PROGRESS',
             outboxRelay: 'DISABLED'
           })
         },
         {
-          title: 'DB A 提交成功，進入非原子視窗',
-          tag: '已提交 DB A',
+          title: 'Order DB 提交成功，進入非原子視窗',
+          tag: '已提交 PAID',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'DB A 完成 COMMIT，entity_state 的 version 正式成為 v1。緊接著 Service A 準備呼叫外部 Message Broker 發布通知。',
-          impact: '在 DB A COMMIT 與 Broker Publish 之間存在無法消除的非原子視窗。',
-          log: 'DB A COMMIT 成功 (entity_state.version = v1)，正準備跨網路發布事件',
+          desc: 'Order DB 完成 COMMIT，ORD-101 正式成為 PAID（已收款）。緊接著訂單服務準備呼叫外部 Message Broker 發布 OrderPaid 事件。',
+          impact: '在 Order DB COMMIT 與 Broker Publish 之間存在無法消除的非原子視窗。',
+          log: 'Order DB COMMIT 成功 (ORD-101 = PAID)，正準備跨網路發布 OrderPaid',
           activeNodes: ['svcA', 'dbA'],
           txA: false,
           edge: { from: 'dbA', to: 'svcA', label: 'COMMIT OK', tone: 'ok' },
@@ -157,75 +157,75 @@
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxRelay: 'DISABLED'
           })
         },
         {
-          title: '非原子視窗發生中斷，發布失敗',
+          title: '非原子視窗發生中斷，出貨通知遺失',
           tag: '⚡ 故障注入',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '就在 DB A 已提交、Broker 尚未收到封包的視窗內，連線中斷或行程終止，publish() 呼叫未能抵達 Message Broker。',
-          impact: '本地資料庫沒有任何待發事件紀錄（無 Outbox），重啟後系統根本不知道有 v1 變更尚未發布。',
-          log: 'FAULT: Service A 於非原子視窗內中斷，msg-001 未送達 Message Broker',
+          desc: '就在 Order DB 已提交付款、Broker 尚未收到封包的瞬間，容器當機或網路中斷，OrderPaid 通知未能抵達 Message Broker。',
+          impact: 'Order DB 沒有任何待發出貨事件紀錄（無 Outbox），訂單服務重啟後根本不知道 ORD-101 還沒通知倉庫出貨。',
+          log: 'FAULT: 訂單服務於非原子視窗內中斷，evt-001 (OrderPaid) 未送達 Broker',
           activeNodes: ['svcA', 'dbA'],
           faultNode: 'svcA',
           faultEdge: { from: 'svcA', to: 'broker', label: '⚡ 視窗中斷', tone: 'danger' },
-          verdict: { tone: 'danger', text: '❌ 發布中斷：事件遺失' },
+          verdict: { tone: 'danger', text: '❌ 發布中斷：出貨通知遺失' },
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-danger',
             brokerPill: 'MISSED'
           })
         },
         {
-          title: '永久狀態分歧：事件遺失（Lost Event）',
+          title: '永久狀態分歧：付錢沒出貨（Lost Event）',
           tag: '❌ 狀態分歧',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'DB A 永久停留在 v1，Message Broker 從未收過事件，因此 Service B 與 DB B 也永久停留在初始版本 v0。',
-          impact: '發生靜默資料漂移（Silent Drift）：兩端沒有任何報錯重試機制可以自動修復這次遺漏。',
-          log: 'FINAL: DB A = v1 vs DB B = v0（事件遺失，兩端不一致）',
+          desc: 'Order DB 永久顯示 ORD-101 已付款（PAID），但 Message Broker 從未收過事件，Shipping DB 永遠沒有為這筆訂單開立出貨單（ship_count = 0）。',
+          impact: '顧客付了錢卻永遠收不到商品，且系統沒有任何自動補救機制能發現這筆漏發。',
+          log: 'FINAL: Order = PAID vs 出貨單 = NONE（付錢沒出貨，兩端永久不一致）',
           activeNodes: ['dbA', 'dbB'],
           faultNode: 'broker',
-          verdict: { tone: 'danger', text: '❌ 狀態分歧：事件遺失' },
+          verdict: { tone: 'danger', text: '❌ 狀態分歧：付錢沒出貨' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-danger',
             brokerPill: 'LOST',
             brokerState: 'NEVER_RECEIVED',
             inboxCard: 'is-danger',
-            inboxPill: 'STALE',
-            consumerVer: 'v0 (舊)',
-            applyCount: '0'
+            inboxPill: 'MISSING',
+            shipment: 'NONE (漏出貨)',
+            shipCount: '0'
           })
         }
       ]
     },
     {
       id: 'direct-broker-first',
-      title: '反例 02：先發 Broker 後寫 DB A（交易回滾）',
+      title: '反例 02：先發 Broker 後寫 Order DB（交易回滾 → 沒成交卻出貨）',
       usesRelay: false,
       usesInbox: false,
       steps: [
         {
-          title: '初始狀態（雙方資料庫尚未處理任何變更）',
+          title: '初始狀態（顧客下單 ORD-101，尚未完成付款）',
           tag: 'STEP 0 初始基準',
           tagTone: '',
           narTone: '',
-          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，Message Broker 為空，DB B 的 consumer_state 為 v0（apply_count = 0）。',
-          impact: '本情境將演示「先發布 Broker、再提交 DB A」為何會產生幽靈事件。',
-          log: 'INIT: DB A = v0, Broker = EMPTY, DB B = v0, apply_count = 0 (Outbox DISABLED)',
+          desc: '系統處於初始基準：Order DB 的訂單 ORD-101 為 PENDING，Message Broker 為空，Shipping DB 尚未開立出貨單（ship_count = 0）。',
+          impact: '本情境將演示「先發布 OrderPaid 到 Broker、再寫 Order DB」為何會導致沒成交卻白白出貨。',
+          log: 'INIT: Order DB (ORD-101) = PENDING, Broker = EMPTY, 出貨單 = NONE, ship_count = 0 (Outbox DISABLED)',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
           state: makeState({
@@ -233,34 +233,34 @@
           })
         },
         {
-          title: 'Service A 先向 Broker 發布事件',
+          title: '訂單服務先向 Broker 發布 OrderPaid 事件',
           tag: '提前發布',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: '為避免事件遺失，Service A 改採先將 msg-001（宣告 E-101 推進至 v1）送入 Message Broker，再回頭提交 DB A。',
-          impact: '訊息一旦進入 Broker 即具備對外可見性，即便之後 DB A 失敗也無法撤回。',
-          log: 'Service A 先行向 Broker 發布 msg-001 (E-101 -> v1)',
+          desc: '為了避免漏發通知，訂單服務改採先將 evt-001（宣告 ORD-101 已付款）送入 Message Broker，再回頭提交 Order DB。',
+          impact: '出貨通知一旦進入 Broker 就對下游可見，即便稍後 Order DB 交易失敗也無法撤回。',
+          log: '訂單服務先行向 Broker 發布 evt-001 (OrderPaid for ORD-101)',
           activeNodes: ['svcA', 'broker'],
           edge: { from: 'svcA', to: 'broker', label: 'Publish', tone: 'warn' },
-          packet: { from: 'svcA', to: 'broker', label: 'msg-001', tone: 'warn' },
+          packet: { from: 'svcA', to: 'broker', label: 'evt-001', tone: 'warn' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'DB A 寫入發生衝突而交易回滾',
+          title: 'Order DB 寫入發生異常而交易回滾',
           tag: '⚡ 交易回滾',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Service A 嘗試於 DB A 提交 v1，卻因約束檢查失敗、鎖衝突或連線中斷觸發 ROLLBACK，entity_state 退回初始版本 v0。',
-          impact: 'DB A 的變化已撤銷，但 Broker 內的 msg-001 卻成為失去事實根據的「幽靈事件」。',
-          log: 'FAULT: DB A 交易 ROLLBACK，entity_state 保持 v0；Broker 仍保有 msg-001',
+          desc: '訂單服務嘗試在 Order DB 提交 ORD-101 = PAID，卻因餘額不足檢查、鎖衝突或連線中斷觸發 ROLLBACK，訂單退回未成立（PENDING）。',
+          impact: 'Order DB 已撤銷這筆付款，但 Broker 裡的 evt-001 卻成了失去事實根據的「幽靈通知」。',
+          log: 'FAULT: Order DB 交易 ROLLBACK，ORD-101 保持 PENDING；Broker 仍保有 evt-001',
           activeNodes: ['svcA', 'dbA'],
           faultNode: 'dbA',
           faultEdge: { from: 'svcA', to: 'dbA', label: '⚡ ROLLBACK', tone: 'danger' },
@@ -268,89 +268,89 @@
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v0',
-            entityTx: 'ROLLED_BACK',
+            orderStatus: 'PENDING',
+            orderTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Broker 將幽靈事件投遞給 Service B',
+          title: 'Broker 將幽靈事件投遞給出貨服務',
           tag: '投遞幽靈訊息',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Message Broker 無法得知上游 DB A 已回滾，依標準投遞流程將 msg-001 派送給下游消費端 Service B。',
-          impact: '只要跨系統缺乏單一原子真相來源，消費端就會接收到不存在的變更。',
-          log: 'Broker 將幽靈事件 msg-001 投遞至 Service B',
+          desc: 'Message Broker 無法得知 Order DB 已經回滾，依標準投遞流程將 OrderPaid (evt-001) 派送給下游的出貨服務。',
+          impact: '只要跨系統缺乏單一原子真相來源，倉庫就會收到根本沒有收款的訂單通知。',
+          log: 'Broker 將幽靈事件 evt-001 (OrderPaid) 投遞至出貨服務',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Deliver', tone: 'warn' },
-          packet: { from: 'broker', to: 'svcB', label: 'msg-001', tone: 'warn' },
-          verdict: { tone: 'danger', text: '❌ 幽靈事件投遞中' },
+          packet: { from: 'broker', to: 'svcB', label: 'evt-001', tone: 'warn' },
+          verdict: { tone: 'danger', text: '❌ 幽靈出貨通知投遞中' },
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v0',
-            entityTx: 'ROLLED_BACK',
+            orderStatus: 'PENDING',
+            orderTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'DELIVERING',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'DELIVERED',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Service B 套用幽靈狀態至 DB B',
-          tag: '錯誤套用',
+          title: '出貨服務誤信通知並開立出貨單 SHP-101',
+          tag: '錯誤出貨',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Service B 信任收到的合法訊息，將 DB B 的 consumer_state 由 v0 推進為 v1（apply_count = 1）。',
-          impact: '下游已根據不存在的狀態完成寫入副作用。',
-          log: 'Service B 將 DB B consumer_state 推進至 v1 (apply_count = 1)',
+          desc: '出貨服務信任收到的合法事件，在 Shipping DB 新增出貨單 SHP-101（ship_count = 1），安排倉儲打包寄貨。',
+          impact: '倉庫已經把貨寄出去了，但訂單實際上並沒有付款成功。',
+          log: '出貨服務將 Shipping DB 出貨單 SHP-101 寫入落盤 (ship_count = 1)',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'SET v1', tone: 'danger' },
-          packet: { from: 'svcB', to: 'dbB', label: 'v1', tone: 'danger' },
-          verdict: { tone: 'danger', text: '❌ 下游已套用幽靈狀態' },
+          edge: { from: 'svcB', to: 'dbB', label: 'INSERT SHP-101', tone: 'danger' },
+          packet: { from: 'svcB', to: 'dbB', label: 'SHP-101', tone: 'danger' },
+          verdict: { tone: 'danger', text: '❌ 倉庫已開立幽靈出貨單' },
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v0',
-            entityTx: 'ROLLED_BACK',
+            orderStatus: 'PENDING',
+            orderTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-warn',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
             inboxSeen: 'N/A',
-            consumerVer: 'v1 (幻覺)',
-            applyCount: '1'
+            shipment: 'SHP-101 (幽靈)',
+            shipCount: '1'
           })
         },
         {
-          title: 'Service B 回傳 ACK 清空 Broker',
+          title: '出貨服務回傳 ACK 清空 Broker',
           tag: '確認幽靈訊息',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Service B 向 Message Broker 回傳 ACK，正式結束這筆幽靈事件的投遞流程。',
-          impact: 'Broker 佇列已清空，分歧已成既定事實。',
-          log: 'Service B 向 Broker 回傳 ACK',
+          desc: '出貨服務向 Message Broker 回傳 ACK，正式結束這筆幽靈事件的投遞流程。',
+          impact: 'Broker 佇列已清空，錯誤出貨已成既定事實。',
+          log: '出貨服務向 Broker 回傳 ACK',
           activeNodes: ['svcB', 'broker'],
           edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
-          verdict: { tone: 'danger', text: '❌ 狀態分歧：幽靈事件' },
+          verdict: { tone: 'danger', text: '❌ 狀態分歧：沒成交卻出貨' },
           state: makeState({
             entityCard: 'is-danger',
             entityPill: 'ROLLBACK',
-            entityVer: 'v0',
-            entityTx: 'ROLLED_BACK',
+            orderStatus: 'PENDING',
+            orderTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: 'is-ok',
             brokerPill: 'ACKED',
@@ -360,26 +360,26 @@
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
             inboxSeen: 'N/A',
-            consumerVer: 'v1 (幻覺)',
-            applyCount: '1'
+            shipment: 'SHP-101 (幽靈)',
+            shipCount: '1'
           })
         },
         {
-          title: '永久狀態分歧：幽靈事件（Phantom Event）',
+          title: '永久狀態分歧：沒成交卻出貨（Phantom Event）',
           tag: '❌ 狀態分歧',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '結果呈現荒謬對比：上游 DB A 的 entity_state 仍是 v0，下游 DB B 卻已將實體狀態推進成 v1。',
-          impact: '無論先寫資料庫或先發訊息，在沒有統一本地提交點的結構下都必然存在雙寫破口。',
-          log: 'FINAL: DB A = v0 vs DB B = v1（幽靈事件造成上下游矛盾）',
+          desc: '結果呈現嚴重帳實不符：Order DB 的 ORD-101 根本沒成交（PENDING），Shipping DB 卻已開立 SHP-101 把貨寄給顧客。',
+          impact: '無論先寫資料庫或先發訊息，沒有本地 Outbox 提交點就一定存在雙寫破口。',
+          log: 'FINAL: Order = PENDING vs 出貨單 = SHP-101 (幽靈)（沒成交卻出貨）',
           activeNodes: ['dbA', 'dbB'],
           faultNode: 'dbB',
-          verdict: { tone: 'danger', text: '❌ 狀態分歧：幽靈事件' },
+          verdict: { tone: 'danger', text: '❌ 狀態分歧：沒成交卻出貨' },
           state: makeState({
             entityCard: 'is-danger',
-            entityPill: 'v0',
-            entityVer: 'v0',
-            entityTx: 'ROLLED_BACK',
+            entityPill: 'PENDING',
+            orderStatus: 'PENDING',
+            orderTx: 'ROLLED_BACK',
             outboxRelay: 'DISABLED',
             brokerCard: '',
             brokerPill: 'EMPTY',
@@ -389,70 +389,70 @@
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
             inboxSeen: 'N/A',
-            consumerVer: 'v1 (錯誤)',
-            applyCount: '1'
+            shipment: 'SHP-101 (幽靈)',
+            shipCount: '1'
           })
         }
       ]
     },
     {
       id: 'standard-outbox-inbox',
-      title: '正確 03：Outbox + Inbox 標準端到端流程',
+      title: '正確 03：Outbox + Inbox 標準流程（下單到出貨一致）',
       usesRelay: true,
       usesInbox: true,
       steps: [
         {
-          title: '初始狀態（雙方資料庫尚未同步任何新事件）',
+          title: '初始狀態（顧客下單 ORD-101，尚未完成付款）',
           tag: 'STEP 0 初始基準',
           tagTone: '',
           narTone: '',
-          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，outbox_messages 為空，Message Broker 無待處理訊息，DB B 的 consumer_state 為 v0（apply_count = 0）。',
-          impact: '將演示 Outbox 與 Inbox 如何於生產端與消費端各自分解為本地 ACID 交易。',
-          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0, apply_count = 0',
+          desc: '系統處於初始基準：Order DB 的 ORD-101 為 PENDING，outbox_messages 為空，Message Broker 無待處理事件，Shipping DB 尚未出貨（ship_count = 0）。',
+          impact: '將演示 Outbox 與 Inbox 如何於訂單服務與出貨服務各自分解為本地 ACID 交易。',
+          log: 'INIT: Order = PENDING, outbox = 空, Broker = EMPTY, 出貨單 = NONE, ship_count = 0',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
           state: makeState()
         },
         {
-          title: 'TX A 原子寫入狀態表與 Outbox 表',
+          title: 'Order TX 原子寫入訂單表與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: 'ok',
-          desc: 'Service A 開啟 DB A 本地交易 TX A，在同一提交邊界內同時更新 entity_state(v1) 與插入 outbox_messages(msg-001, PENDING) 並 COMMIT。',
-          impact: '完全消滅跨系統雙寫裂縫：狀態與待發事件同生共死，未提交前外部完全不可見。',
-          log: 'TX A COMMIT: entity_state=v1 與 outbox_messages(msg-001, PENDING) 同步落盤',
+          desc: '訂單服務開啟 Order DB 本地交易 Order TX，在同一提交邊界內同時把 ORD-101 更新為 PAID，並插入 outbox_messages(evt-001, OrderPaid, PENDING) 並 COMMIT。',
+          impact: '徹底消滅跨系統雙寫裂縫：付款狀態與待發出貨事件同生共死，未提交前外部完全不可見。',
+          log: 'Order TX COMMIT: ORD-101=PAID 與 outbox_messages(evt-001, PENDING) 同步落盤',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
-          edge: { from: 'svcA', to: 'dbA', label: 'TX A: state+outbox', tone: 'accent' },
-          packet: { from: 'svcA', to: 'dbA', label: 'TX A', tone: 'accent' },
+          edge: { from: 'svcA', to: 'dbA', label: 'Order TX: orders+outbox', tone: 'accent' },
+          packet: { from: 'svcA', to: 'dbA', label: 'Order TX', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'READY'
           })
         },
         {
-          title: 'Outbox Relay 讀取已提交事件',
+          title: 'Outbox Relay 讀取已提交的 OrderPaid 事件',
           tag: '非同步擷取',
           tagTone: 'accent',
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 透過 CDC 監聽 DB A 的 WAL / Binlog 邏輯複製流，擷取剛提交的 outbox_messages(msg-001) 新增紀錄。'
-              : 'Outbox Relay 執行 SELECT ... FOR UPDATE SKIP LOCKED 輪詢 DB A，安全領取已提交且處於 PENDING 狀態的 msg-001。';
+              ? 'Outbox Relay 透過 CDC 監聽 Order DB 的 WAL / Binlog 邏輯複製流，擷取剛提交的 outbox_messages(evt-001) 新增紀錄。'
+              : 'Outbox Relay 執行 SELECT ... FOR UPDATE SKIP LOCKED 輪詢 Order DB，安全領取已提交且處於 PENDING 狀態的 evt-001。';
           },
-          impact: 'DB A 的讀取與寫入請求完全解耦，即使此刻 Relay 短暫停擺，待發事件依然安全保存在磁碟。',
+          impact: '結帳交易與外部發送完全解耦，即使此刻 Relay 短暫停擺，待發出貨事件依然安全留在磁碟。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 自 WAL 串流擷取到已提交紀錄 msg-001'
-              : 'Relay [Polling] 透過 SKIP LOCKED 領取待發紀錄 msg-001';
+              ? 'Relay [CDC] 自 WAL 串流擷取到已提交事件 evt-001'
+              : 'Relay [Polling] 透過 SKIP LOCKED 領取待發事件 evt-001';
           },
           activeNodes: ['dbA', 'relay'],
           edge: {
@@ -463,61 +463,61 @@
             },
             tone: 'accent'
           },
-          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'dbA', to: 'relay', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'READING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'FETCHED'
           })
         },
         {
-          title: 'Relay 將 msg-001 投遞至 Message Broker',
+          title: 'Relay 將 OrderPaid (evt-001) 投遞至 Broker',
           tag: '投遞至 Broker',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Outbox Relay 將 msg-001 發布至 Message Broker 並收到 Broker 落盤確認；此時 DB A 內的 outbox_messages 仍維持 PENDING，等待下一個步驟更新進度。',
-          impact: '先確認 Broker 落盤再標記 DB A，保證生產端具備 At-Least-Once 不漏發語意。',
-          log: 'Relay 已將 msg-001 發布至 Broker（outbox_messages 仍為 PENDING）',
+          desc: 'Outbox Relay 將 evt-001 發布至 Message Broker 並收到落盤確認；此時 Order DB 的 outbox_messages 仍維持 PENDING，等待下一步標記進度。',
+          impact: '先確認 Broker 落盤再標記 Order DB，保證生產端具備 At-Least-Once 不漏發保證。',
+          log: 'Relay 已將 evt-001 (OrderPaid) 發布至 Broker（outbox_messages 仍為 PENDING）',
           activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish', tone: 'accent' },
-          packet: { from: 'relay', to: 'broker', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'relay', to: 'broker', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'PUBLISHING',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          title: 'Relay 更新 Order DB：outbox_messages → PUBLISHED',
           tag: '更新為 PUBLISHED',
           tagTone: 'ok',
           narTone: 'ok',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 提交自身 CDC Offset 並同步將 DB A outbox_messages(msg-001) 的 status 更新為 PUBLISHED（代表已可靠投遞完成）。'
-              : 'Outbox Relay 回頭執行短交易，將 DB A outbox_messages(msg-001) 的 status 由 PENDING 更新為 PUBLISHED。';
+              ? 'Outbox Relay 提交自身 CDC Offset 並同步將 Order DB outbox_messages(evt-001) 的 status 更新為 PUBLISHED（代表已可靠投遞完成）。'
+              : 'Outbox Relay 回頭執行短交易，將 Order DB outbox_messages(evt-001) 的 status 由 PENDING 更新為 PUBLISHED。';
           },
-          impact: '生產端狀態已正式結案，後續輪詢或重啟不會重複掃描該筆已完成紀錄。',
-          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          impact: '訂單服務端狀態已正式結案，後續輪詢或重啟不會再重複掃描該筆已完成紀錄。',
+          log: 'Relay 更新 Order DB outbox_messages(evt-001).status = PUBLISHED',
           activeNodes: ['relay', 'dbA'],
           edge: {
             from: 'relay',
@@ -531,105 +531,105 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Broker 將訊息派送給 Service B',
-          tag: '等待消費確認',
+          title: 'Broker 將 OrderPaid 派送給出貨服務',
+          tag: '等待出貨確認',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Message Broker 將 msg-001 派送給消費端 Service B，但仍將其保留於未確認（Unacked）狀態，直到收到明確 ACK。',
-          impact: '在 DB B 尚未安全提交之前絕不提前 ACK，防止消費端處理途中中斷造成漏處理。',
-          log: 'Broker 將 msg-001 派送給 Service B（狀態為 Unacked）',
+          desc: 'Message Broker 將 evt-001 派送給消費端出貨服務，但仍保留於未確認（Unacked）狀態，直到 Shipping DB 安全提交並回傳 ACK。',
+          impact: '在出貨單尚未安全提交之前絕不提前 ACK，防止處理途中當機造成漏出貨。',
+          log: 'Broker 將 evt-001 派送給出貨服務（狀態為 Unacked）',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Deliver', tone: 'accent' },
-          packet: { from: 'broker', to: 'svcB', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'broker', to: 'svcB', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'IN_FLIGHT',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING'
           })
         },
         {
-          title: 'TX B 原子搶佔 Inbox 唯一鍵並更新狀態',
+          title: 'Shipping TX 原子寫入 Inbox 去重鍵與出貨單',
           tag: 'Inbox 本地 ACID',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 DB B 本地交易 TX B：插入 inbox_messages(service-b.projector, msg-001) 成功（首次見到），隨即於同一交易內更新 consumer_state 至 v1（apply_count = 1）並 COMMIT。',
-          impact: '「去重記錄」與「消費端狀態更新」共用同一 ACID 提交點，確保不可能只記了去重卻沒更新，或更新了卻沒記去重。',
-          log: 'TX B COMMIT: inbox_messages 寫入 msg-001，consumer_state=v1 (apply_count=1)',
+          desc: "出貨服務開啟 Shipping DB 本地交易 Shipping TX：插入 inbox_messages('shipping.dispatcher', evt-001) 成功（首次見到），隨即於同一交易內開立出貨單 SHP-101（ship_count = 1）並 COMMIT。",
+          impact: '「去重紀錄」與「新增出貨單」共用同一個 ACID 提交點，不可能只記了去重卻沒開單，或開了單卻沒記去重。',
+          log: 'Shipping TX COMMIT: inbox_messages 寫入 evt-001，開立出貨單 SHP-101 (ship_count=1)',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'TX B: inbox+state', tone: 'ok' },
-          packet: { from: 'svcB', to: 'dbB', label: 'TX B', tone: 'ok' },
+          edge: { from: 'svcB', to: 'dbB', label: 'Shipping TX: inbox+ship', tone: 'ok' },
+          packet: { from: 'svcB', to: 'dbB', label: 'Shipping TX', tone: 'ok' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
             inboxSeen: 'YES (new)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: '提交後回傳 ACK，達成 Effectively-Once',
+          title: '提交後回傳 ACK，下單到出貨達成一致',
           tag: '✅ 最終一致',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: '確認 TX B 落盤後，Service B 向 Message Broker 送出 ACK，Broker 將 msg-001 自佇列移除。',
-          impact: '兩端資料庫皆為 v1 且副作用僅套用 1 次，系統達成最終一致。',
-          log: 'FINAL: Service B 回傳 ACK；DB A = v1, outbox = PUBLISHED, DB B = v1, apply_count = 1',
+          desc: '確認 Shipping TX 落盤後，出貨服務向 Message Broker 送出 ACK，Broker 將 evt-001 自佇列移除。',
+          impact: 'ORD-101 已付款，倉庫精準開立 1 張出貨單 SHP-101，系統達成最終一致。',
+          log: 'FINAL: 出貨服務回傳 ACK；Order = PAID, outbox = PUBLISHED, 出貨單 = SHP-101, ship_count = 1',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
           edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
-          verdict: { tone: 'ok', text: '✅ 最終一致（apply_count = 1）' },
+          verdict: { tone: 'ok', text: '✅ 最終一致（ship_count = 1）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-ok',
@@ -640,51 +640,51 @@
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
             inboxSeen: 'YES (new)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         }
       ]
     },
     {
       id: 'fault-relay-before-mark',
-      title: '故障注入 04：Relay 投遞後、標記進度前中斷',
+      title: '故障注入 04：Relay 投遞後、標記進度前中斷（Inbox 擋下重送）',
       usesRelay: true,
       usesInbox: true,
       steps: [
         {
-          title: '初始狀態（雙方資料庫尚未同步任何新事件）',
+          title: '初始狀態（顧客下單 ORD-101，尚未完成付款）',
           tag: 'STEP 0 初始基準',
           tagTone: '',
           narTone: '',
-          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，outbox_messages 為空，Message Broker 無待處理訊息，DB B 的 consumer_state 為 v0（apply_count = 0）。',
-          impact: '將演練 Relay 發布後尚未更新 outbox_messages 進度即中斷時，重送封包如何被 Service B Inbox 攔截並直接 ACK。',
-          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0, apply_count = 0',
+          desc: '系統處於初始基準：Order DB 的 ORD-101 為 PENDING，outbox_messages 為空，Message Broker 無待處理事件，Shipping DB 尚未出貨（ship_count = 0）。',
+          impact: '將演練 Relay 發布 OrderPaid 後尚未更新 outbox_messages 進度即中斷時，重送封包如何被出貨服務 Inbox 攔截並直接 ACK。',
+          log: 'INIT: Order = PENDING, outbox = 空, Broker = EMPTY, 出貨單 = NONE, ship_count = 0',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
           state: makeState()
         },
         {
-          title: 'TX A 原子寫入 DB A 與 Outbox 表',
+          title: 'Order TX 原子寫入訂單表與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 在 TX A 內同步提交 entity_state(v1) 與 outbox_messages(msg-001, PENDING)。',
-          impact: '事件已被安全持久化於 DB A。',
-          log: 'TX A COMMIT: entity_state=v1, outbox_messages(msg-001, PENDING)',
+          desc: '訂單服務在 Order TX 內同步提交 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。',
+          impact: '付款狀態與待發出貨事件已安全持久化於 Order DB。',
+          log: 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
-          edge: { from: 'svcA', to: 'dbA', label: 'TX A Commit', tone: 'accent' },
-          packet: { from: 'svcA', to: 'dbA', label: 'TX A', tone: 'accent' },
+          edge: { from: 'svcA', to: 'dbA', label: 'Order TX Commit', tone: 'accent' },
+          packet: { from: 'svcA', to: 'dbA', label: 'Order TX', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'READY'
           })
@@ -696,14 +696,14 @@
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 透過 CDC 自 DB A WAL 讀取到已提交的 msg-001。'
-              : 'Outbox Relay 輪詢領取 DB A 中 status = PENDING 的 msg-001。';
+              ? 'Outbox Relay 透過 CDC 自 Order DB WAL 讀取到已提交的 evt-001。'
+              : 'Outbox Relay 輪詢領取 Order DB 中 status = PENDING 的 evt-001。';
           },
-          impact: '準備跨越邊界將事件發布至 Message Broker。',
+          impact: '準備跨越邊界將 OrderPaid 發布至 Message Broker。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 擷取到 msg-001 (status = PENDING)'
-              : 'Relay [Polling] 領取到 msg-001 (status = PENDING)';
+              ? 'Relay [CDC] 擷取到 evt-001 (status = PENDING)'
+              : 'Relay [Polling] 領取到 evt-001 (status = PENDING)';
           },
           activeNodes: ['dbA', 'relay'],
           edge: {
@@ -714,49 +714,49 @@
             },
             tone: 'accent'
           },
-          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'dbA', to: 'relay', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'READING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'FETCHED'
           })
         },
         {
-          title: 'Relay 首次投遞 msg-001 至 Broker',
+          title: 'Relay 首次投遞 evt-001 (#1) 至 Broker',
           tag: '投遞封包 #1',
           tagTone: 'accent',
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 成功將 msg-001 (#1) 送進 Message Broker，正準備提交 CDC Offset 並標記 PUBLISHED。'
-              : 'Outbox Relay 成功將 msg-001 (#1) 送進 Message Broker，正準備回頭更新 DB A 的 status = PUBLISHED。';
+              ? 'Outbox Relay 成功將 evt-001 (#1) 送進 Message Broker，正準備提交 CDC Offset 並標記 PUBLISHED。'
+              : 'Outbox Relay 成功將 evt-001 (#1) 送進 Message Broker，正準備回頭更新 Order DB 的 status = PUBLISHED。';
           },
-          impact: 'msg-001 (#1) 已進入 Broker，但 outbox_messages 仍暫維持 PENDING。',
-          log: 'Relay 已將 msg-001 (#1) 投遞至 Message Broker',
+          impact: 'evt-001 (#1) 已進入 Broker，但 outbox_messages 仍暫維持 PENDING。',
+          log: 'Relay 已將 evt-001 (#1) 投遞至 Message Broker',
           activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish #1', tone: 'accent' },
-          packet: { from: 'relay', to: 'broker', label: 'msg-001 #1', tone: 'accent' },
+          packet: { from: 'relay', to: 'broker', label: 'evt-001 #1', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'PUBLISHING',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (#1)',
+            brokerMsg: 'evt-001 (#1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
@@ -768,116 +768,116 @@
           narTone: 'warn',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? '就在 Broker 收下封包後，Relay 在尚未提交 Offset 與標記 DB A PUBLISHED 前突然重啟中斷；下次啟動將從舊位移重讀。'
-              : '就在 Broker 收下封包後，Relay 在尚未將 DB A outbox_messages 更新為 PUBLISHED 前突然中斷，紀錄仍停留在 PENDING。';
+              ? '就在 Broker 收下封包後，Relay 在尚未提交 Offset 與標記 Order DB PUBLISHED 前突然重啟中斷；下次啟動將從舊位移重讀。'
+              : '就在 Broker 收下封包後，Relay 在尚未將 Order DB outbox_messages 更新為 PUBLISHED 前突然中斷，紀錄仍停留在 PENDING。';
           },
           impact: 'Relay 與 Broker 之間也是跨系統邊界，此處中斷必將引發後續重送。',
-          log: 'FAULT: Relay 於回寫 DB A 進度前中斷；outbox_messages 仍為 PENDING',
+          log: 'FAULT: Relay 於回寫 Order DB 進度前中斷；outbox_messages 仍為 PENDING',
           activeNodes: ['relay', 'broker'],
           faultNode: 'relay',
           faultEdge: { from: 'relay', to: 'dbA', label: '⚡ 更新進度中斷', tone: 'warn' },
           verdict: { tone: 'warn', text: '⚡ Relay 重啟中（待重送）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'STILL PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'CRASHED',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (#1)',
+            brokerMsg: 'evt-001 (#1)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: '同時 Broker 將 msg-001 (#1) 派送給 Service B',
+          title: '同時 Broker 將 evt-001 (#1) 派送給出貨服務',
           tag: '首次派送',
           tagTone: 'accent',
           narTone: '',
-          desc: '在此期間，Message Broker 正常將首次收到的 msg-001 (#1) 派送給 Service B。',
-          impact: 'Service B 即將進行首次消費與去重寫入。',
-          log: 'Broker 將 msg-001 (#1) 派送給 Service B',
+          desc: '在此期間，Message Broker 正常將首次收到的 evt-001 (#1) 派送給出貨服務。',
+          impact: '出貨服務即將進行首次開單與 Inbox 去重寫入。',
+          log: 'Broker 將 evt-001 (#1) 派送給出貨服務',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Deliver #1', tone: 'accent' },
-          packet: { from: 'broker', to: 'svcB', label: 'msg-001 #1', tone: 'accent' },
-          verdict: { tone: 'warn', text: '⚡ 消費端收到 #1，Relay 重啟中' },
+          packet: { from: 'broker', to: 'svcB', label: 'evt-001 #1', tone: 'accent' },
+          verdict: { tone: 'warn', text: '⚡ 出貨端收到 #1，Relay 重啟中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'STILL PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'RECOVERING',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED #1',
-            brokerMsg: 'msg-001 (#1)',
+            brokerMsg: 'evt-001 (#1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING'
           })
         },
         {
-          title: 'Service B 首次提交 TX B（寫入 Inbox 與 State）',
-          tag: '首次處理落盤',
+          title: '出貨服務首次提交 Shipping TX（寫入 Inbox 與出貨單）',
+          tag: '首次開單落盤',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 在 TX B 內原子寫入 inbox_messages(msg-001) 與 consumer_state(v1, apply_count = 1) 並完成 COMMIT。',
-          impact: 'DB B 已經永久持有 v1 與 msg-001 的去重指紋。',
-          log: 'TX B COMMIT: inbox_messages 記錄 msg-001, consumer_ver = v1, apply_count = 1',
+          desc: '出貨服務在 Shipping TX 內原子寫入 inbox_messages(evt-001) 與出貨單 SHP-101（ship_count = 1）並完成 COMMIT。',
+          impact: 'Shipping DB 已經永久持有 SHP-101 與 evt-001 的去重指紋。',
+          log: 'Shipping TX COMMIT: inbox_messages 記錄 evt-001, 開立 SHP-101, ship_count = 1',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'TX B: apply #1', tone: 'ok' },
-          packet: { from: 'svcB', to: 'dbB', label: 'apply #1', tone: 'ok' },
-          verdict: { tone: 'warn', text: '⚡ 消費端已完成 #1，待 Relay 恢復' },
+          edge: { from: 'svcB', to: 'dbB', label: 'Shipping TX: ship #1', tone: 'ok' },
+          packet: { from: 'svcB', to: 'dbB', label: 'SHP-101', tone: 'ok' },
+          verdict: { tone: 'warn', text: '⚡ 出貨端已完成 #1，待 Relay 恢復' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'STILL PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'RECOVERING',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED #1',
-            brokerMsg: 'msg-001 (#1)',
+            brokerMsg: 'evt-001 (#1)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'APPLIED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Service B 送出首次 ACK 清空 Broker',
+          title: '出貨服務送出首次 ACK 清空 Broker',
           tag: '首次 ACK 完成',
           tagTone: 'ok',
           narTone: '',
-          desc: 'Service B 對 Broker 送出 ACK (#1)，Broker 清除初次投遞的 msg-001；但 DB A 的 outbox_messages 依然是 PENDING。',
-          impact: '一旦恢復後的 Relay 再次掃描 DB A，將會重新觸發第二次發送。',
-          log: 'Service B 送出 ACK (#1)；Broker 清空佇列，但 outbox_messages 仍為 PENDING',
+          desc: '出貨服務對 Broker 送出 ACK (#1)，Broker 清除初次投遞的 evt-001；但 Order DB 的 outbox_messages 依然是 PENDING。',
+          impact: '一旦恢復後的 Relay 再次掃描 Order DB，將會觸發第二次發送。',
+          log: '出貨服務送出 ACK (#1)；Broker 清空佇列，但 outbox_messages 仍為 PENDING',
           activeNodes: ['svcB', 'broker'],
           edge: { from: 'svcB', to: 'broker', label: 'ACK #1', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK #1', tone: 'ok' },
           verdict: { tone: 'warn', text: '⚡ #1 已 ACK，待 Relay 重送' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'STILL PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'RECOVERING',
             brokerCard: 'is-ok',
@@ -887,9 +887,9 @@
             brokerAck: 'ACKED',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
@@ -899,14 +899,14 @@
           narTone: 'warn',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 恢復後從未提交的舊 Offset 重放 WAL，再度擷取到 msg-001。'
-              : 'Outbox Relay 恢復後輪詢 DB A，看見 msg-001 仍處於 PENDING，再度領取該筆紀錄。';
+              ? 'Outbox Relay 恢復後從未提交的舊 Offset 重放 WAL，再度擷取到 evt-001。'
+              : 'Outbox Relay 恢復後輪詢 Order DB，看見 evt-001 仍處於 PENDING，再度領取該筆紀錄。';
           },
-          impact: 'At-Least-Once 重試機制啟動，準備重新投遞 msg-001。',
+          impact: 'At-Least-Once 重試機制啟動，準備重新投遞 OrderPaid。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 重放未提交 WAL，再度讀出 msg-001'
-              : 'Relay [Polling] 重讀 PENDING 紀錄 msg-001';
+              ? 'Relay [CDC] 重放未提交 WAL，再度讀出 evt-001'
+              : 'Relay [Polling] 重讀 PENDING 紀錄 evt-001';
           },
           activeNodes: ['dbA', 'relay'],
           edge: {
@@ -917,16 +917,16 @@
             },
             tone: 'warn'
           },
-          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'warn' },
+          packet: { from: 'dbA', to: 'relay', label: 'evt-001', tone: 'warn' },
           verdict: { tone: 'warn', text: '⚡ Relay 重讀待重送事件' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'RE-READING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'RETRYING',
             brokerCard: '',
@@ -936,57 +936,57 @@
             brokerAck: 'ACKED',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Relay 重送同一筆 msg-001 (#2) 至 Broker',
+          title: 'Relay 重送同一筆 evt-001 (#2) 至 Broker',
           tag: 'At-Least-Once 重送',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Relay 再次將相同的 msg-001 (#2) 發布到 Message Broker 並獲得接收確認，準備回寫 DB A 更新狀態。',
-          impact: '重複封包已進入 Broker，Relay 接著必須完成先前中斷的進度標記。',
-          log: 'Relay 重送 msg-001 (#2) 至 Message Broker',
+          desc: 'Relay 再次將相同的 evt-001 (#2) 發布到 Message Broker 並獲得接收確認，準備回寫 Order DB 更新狀態。',
+          impact: '重複封包已進入 Broker，Relay 接著完成先前中斷的進度標記。',
+          log: 'Relay 重送 evt-001 (#2) 至 Message Broker',
           activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Retry #2', tone: 'warn' },
-          packet: { from: 'relay', to: 'broker', label: 'msg-001 #2', tone: 'warn' },
-          verdict: { tone: 'warn', text: '⚡ 重複封包進入 Broker' },
+          packet: { from: 'relay', to: 'broker', label: 'evt-001 #2', tone: 'warn' },
+          verdict: { tone: 'warn', text: '⚡ 重複出貨通知進入 Broker' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-warn',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'PUBLISHING',
             brokerCard: 'is-warn',
             brokerPill: 'REDELIVERED',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'DUPLICATE_IN_QUEUE',
             brokerAck: 'PENDING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          title: 'Relay 更新 Order DB：outbox_messages → PUBLISHED',
           tag: '更新為 PUBLISHED',
           tagTone: 'ok',
           narTone: 'ok',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? '這次 Outbox Relay 順利提交 CDC Offset，並將 DB A outbox_messages.status 更新為 PUBLISHED。'
-              : '這次 Outbox Relay 順利回寫 DB A，將 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
+              ? '這次 Outbox Relay 順利提交 CDC Offset，並將 Order DB outbox_messages.status 更新為 PUBLISHED。'
+              : '這次 Outbox Relay 順利回寫 Order DB，將 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
           },
-          impact: '生產端終於完成標記，msg-001 不會再被後續輪詢撈出。',
-          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          impact: '訂單服務端終於完成標記，evt-001 不會再被後續輪詢撈出。',
+          log: 'Relay 更新 Order DB outbox_messages(evt-001).status = PUBLISHED',
           activeNodes: ['relay', 'dbA'],
           edge: {
             from: 'relay',
@@ -1000,68 +1000,68 @@
           verdict: { tone: 'warn', text: '⚡ Outbox 已標記，Broker 派送 #2' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'REDELIVERED',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'DUPLICATE_IN_QUEUE',
             brokerAck: 'PENDING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Broker 將重複封包 msg-001 (#2) 送達 Service B',
+          title: 'Broker 將重複封包 evt-001 (#2) 送達出貨服務',
           tag: '重複投遞',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Message Broker 依職責將 msg-001 (#2) 送往 Service B，完全依賴消費端識別此為重複事件。',
-          impact: '若沒有 Inbox 保護，此刻便會引發重複處理。',
-          log: 'Broker 將重複封包 msg-001 (#2) 派送給 Service B',
+          desc: 'Message Broker 依職責將 evt-001 (#2) 送往出貨服務，靠消費端識別此為重複的 OrderPaid 事件。',
+          impact: '若沒有 Inbox 保護，此刻倉庫便會為同一張訂單再開第二張出貨單。',
+          log: 'Broker 將重複封包 evt-001 (#2) 派送給出貨服務',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Deliver #2', tone: 'warn' },
           packet: { from: 'broker', to: 'svcB', label: 'dup #2', tone: 'warn' },
-          verdict: { tone: 'warn', text: '⚡ 重複封包抵達 Service B' },
+          verdict: { tone: 'warn', text: '⚡ 重複封包抵達出貨服務' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'UNACKED #2',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Service B 透過 Inbox 去重並略過狀態寫入',
+          title: '出貨服務透過 Inbox 去重並略過重複開單',
           tag: '🛡️ Inbox 去重',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 TX B 執行 INSERT INTO inbox_messages ON CONFLICT DO NOTHING：命中唯一鍵衝突，代表 msg-001 已處理過！因此直接略過 consumer_state 更新（apply_count 維持 1），準備直接回傳 ACK。',
-          impact: '已安全識別重複事件並略過業務副作用，只需直接回傳 ACK 結束這次重送。',
-          log: 'Service B 命中 inbox_messages(msg-001) 去重攔截，略過狀態更新 (apply_count=1)，準備直接回 ACK',
+          desc: '出貨服務開啟 Shipping TX 執行 INSERT INTO inbox_messages ON CONFLICT DO NOTHING：命中唯一鍵衝突，代表 ORD-101 已出貨過！因此直接略過新增出貨單（ship_count 維持 1），準備直接回傳 ACK。',
+          impact: '已安全攔截重複出貨請求，只需直接回傳 ACK 結束這次重送。',
+          log: '出貨服務命中 inbox_messages(evt-001) 去重攔截，略過重複開單 (ship_count=1)，準備直接回 ACK',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'Inbox 去重：略過', tone: 'ok' },
@@ -1069,46 +1069,46 @@
           verdict: { tone: 'ok', text: '🛡️ 已去重略過，準備直接 ACK' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'UNACKED #2',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'DEDUP HIT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: '去重完成，Service B 直接回傳 ACK 清理佇列',
+          title: '去重完成，出貨服務直接回傳 ACK 清理佇列',
           tag: '✅ 去重直接 ACK',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: '因為已完成去重且略過處理，Service B 直接向 Message Broker 送出 ACK，讓 Broker 清除重複的 msg-001 (#2)。',
-          impact: '驗證完成：即便生產端發生重啟重送，DB A = v1、outbox = PUBLISHED、DB B = v1 且 apply_count = 1。',
-          log: 'FINAL: Service B 去重後直接回傳 ACK；DB A = v1, DB B = v1, apply_count = 1',
+          desc: '因為已完成去重且略過重複開單，出貨服務直接向 Message Broker 送出 ACK，讓 Broker 清除重複的 evt-001 (#2)。',
+          impact: '驗證完成：即便 Relay 重啟重送，Order = PAID、outbox = PUBLISHED、出貨單僅有 SHP-101（ship_count = 1）。',
+          log: 'FINAL: 出貨服務去重後直接回傳 ACK；Order = PAID, 出貨單 = SHP-101, ship_count = 1',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
           edge: { from: 'svcB', to: 'broker', label: '去重直接 ACK', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
-          verdict: { tone: 'ok', text: '✅ 去重直接 ACK・最終一致（apply_count = 1）' },
+          verdict: { tone: 'ok', text: '✅ 去重直接 ACK・最終一致（ship_count = 1）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-ok',
@@ -1119,51 +1119,51 @@
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         }
       ]
     },
     {
       id: 'fault-consumer-before-ack',
-      title: '故障注入 05：Service B 提交後、ACK 前中斷',
+      title: '故障注入 05：出貨服務提交後、ACK 前中斷（Inbox 擋下重送）',
       usesRelay: true,
       usesInbox: true,
       steps: [
         {
-          title: '初始狀態（雙方資料庫尚未同步任何新事件）',
+          title: '初始狀態（顧客下單 ORD-101，尚未完成付款）',
           tag: 'STEP 0 初始基準',
           tagTone: '',
           narTone: '',
-          desc: '系統處於初始基準：DB A 的 entity_state(E-101) 為 v0，outbox_messages 為空，Message Broker 無待處理訊息，DB B 的 consumer_state 為 v0（apply_count = 0）。',
-          impact: '將演練 Service B 提交本地交易後、送出 ACK 前中斷時，Inbox 如何攔截重送並直接 ACK。',
-          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0, apply_count = 0',
+          desc: '系統處於初始基準：Order DB 的 ORD-101 為 PENDING，outbox_messages 為空，Message Broker 無待處理事件，Shipping DB 尚未出貨（ship_count = 0）。',
+          impact: '將演練出貨服務開單提交 Shipping TX 後、送出 ACK 前中斷時，Inbox 如何攔截 Broker 超時重送並直接 ACK。',
+          log: 'INIT: Order = PENDING, outbox = 空, Broker = EMPTY, 出貨單 = NONE, ship_count = 0',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
           state: makeState()
         },
         {
-          title: 'TX A 原子寫入 DB A 與 Outbox 表',
+          title: 'Order TX 原子寫入訂單表與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 於 TX A 同步提交 entity_state(v1) 與 outbox_messages(msg-001, PENDING)。',
-          impact: '生產端狀態與待發紀錄安全一致。',
-          log: 'TX A COMMIT: entity_state=v1, outbox_messages(msg-001, PENDING)',
+          desc: '訂單服務於 Order TX 同步提交 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。',
+          impact: '訂單付款狀態與待發事件安全一致。',
+          log: 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
-          edge: { from: 'svcA', to: 'dbA', label: 'TX A Commit', tone: 'accent' },
-          packet: { from: 'svcA', to: 'dbA', label: 'TX A', tone: 'accent' },
+          edge: { from: 'svcA', to: 'dbA', label: 'Order TX Commit', tone: 'accent' },
+          packet: { from: 'svcA', to: 'dbA', label: 'Order TX', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'READY'
           })
@@ -1175,14 +1175,14 @@
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 透過 CDC 自 DB A WAL 讀取到 msg-001。'
-              : 'Outbox Relay 輪詢領取 DB A 中 status = PENDING 的 msg-001。';
+              ? 'Outbox Relay 透過 CDC 自 Order DB WAL 讀取到 evt-001。'
+              : 'Outbox Relay 輪詢領取 Order DB 中 status = PENDING 的 evt-001。';
           },
           impact: '準備跨越邊界投遞至 Message Broker。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 擷取到 msg-001 (status = PENDING)'
-              : 'Relay [Polling] 領取到 msg-001 (status = PENDING)';
+              ? 'Relay [CDC] 擷取到 evt-001 (status = PENDING)'
+              : 'Relay [Polling] 領取到 evt-001 (status = PENDING)';
           },
           activeNodes: ['dbA', 'relay'],
           edge: {
@@ -1193,61 +1193,61 @@
             },
             tone: 'accent'
           },
-          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'dbA', to: 'relay', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'READING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'FETCHED'
           })
         },
         {
-          title: 'Relay 將 msg-001 投遞至 Message Broker',
+          title: 'Relay 將 evt-001 投遞至 Message Broker',
           tag: '投遞至 Broker',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Outbox Relay 將 msg-001 送進 Message Broker 並收到 Broker 落盤確認，準備回頭更新 DB A 的 outbox_messages。',
-          impact: '此刻 msg-001 已存在於 Broker，outbox_messages 尚未標記完成。',
-          log: 'Relay 已將 msg-001 投遞至 Broker（outbox_messages 仍待更新）',
+          desc: 'Outbox Relay 將 evt-001 送進 Message Broker 並收到落盤確認，準備回頭更新 Order DB 的 outbox_messages。',
+          impact: '此刻 evt-001 已存在於 Broker，outbox_messages 尚未標記完成。',
+          log: 'Relay 已將 evt-001 投遞至 Broker（outbox_messages 仍待更新）',
           activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish', tone: 'accent' },
-          packet: { from: 'relay', to: 'broker', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'relay', to: 'broker', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'PUBLISHING',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          title: 'Relay 更新 Order DB：outbox_messages → PUBLISHED',
           tag: '更新為 PUBLISHED',
           tagTone: 'ok',
           narTone: 'ok',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 提交 CDC Offset 並同步將 DB A 的 outbox_messages.status 更新為 PUBLISHED。'
-              : 'Outbox Relay 執行短交易將 DB A 的 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
+              ? 'Outbox Relay 提交 CDC Offset 並同步將 Order DB 的 outbox_messages.status 更新為 PUBLISHED。'
+              : 'Outbox Relay 執行短交易將 Order DB 的 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
           },
-          impact: '生產端生命週期完成，後續不會再重複掃描此筆紀錄。',
-          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          impact: '訂單服務端生命週期完成，後續不會再重複掃描此筆紀錄。',
+          log: 'Relay 更新 Order DB outbox_messages(evt-001).status = PUBLISHED',
           activeNodes: ['relay', 'dbA'],
           edge: {
             from: 'relay',
@@ -1261,83 +1261,83 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING'
           })
         },
         {
-          title: 'Broker 將 msg-001 派送給 Service B',
+          title: 'Broker 將 evt-001 派送給出貨服務',
           tag: '待確認派送',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Broker 將 msg-001 派送給 Service B，等待消費端完成處理後回傳 ACK。',
+          desc: 'Broker 將 evt-001 派送給出貨服務，等待消費端開立出貨單並回傳 ACK。',
           impact: 'Broker 仍保留訊息副本直到收到確認。',
-          log: 'Broker 派送 msg-001 至 Service B',
+          log: 'Broker 派送 evt-001 至出貨服務',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Deliver', tone: 'accent' },
-          packet: { from: 'broker', to: 'svcB', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'broker', to: 'svcB', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING'
           })
         },
         {
-          title: 'Service B 提交 TX B（寫入 Inbox 與 State）',
-          tag: 'DB B 已提交',
+          title: '出貨服務提交 Shipping TX（寫入 Inbox 與出貨單）',
+          tag: 'Shipping DB 已提交',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 TX B：插入 inbox_messages(msg-001) 並更新 consumer_state(v1, apply_count = 1) 後成功 COMMIT。',
-          impact: '變更與去重紀錄皆已永久落盤於 DB B，正準備執行最後一步 ACK。',
-          log: 'TX B COMMIT 成功: inbox_messages 記錄 msg-001, consumer_ver = v1, apply_count = 1',
+          desc: '出貨服務開啟 Shipping TX：插入 inbox_messages(evt-001) 並開立出貨單 SHP-101（ship_count = 1）後成功 COMMIT。',
+          impact: '出貨單與去重紀錄皆已永久落盤於 Shipping DB，正準備執行最後一步 ACK。',
+          log: 'Shipping TX COMMIT 成功: inbox_messages 記錄 evt-001, 出貨單 = SHP-101, ship_count = 1',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'TX B Commit', tone: 'ok' },
-          packet: { from: 'svcB', to: 'dbB', label: 'TX B', tone: 'ok' },
+          edge: { from: 'svcB', to: 'dbB', label: 'Shipping TX Commit', tone: 'ok' },
+          packet: { from: 'svcB', to: 'dbB', label: 'SHP-101', tone: 'ok' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
             inboxSeen: 'YES (new)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
@@ -1345,77 +1345,77 @@
           tag: '⚡ ACK 前中斷',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: '就在 DB B 已提交、Service B 正要送出 ACK 的瞬間，網路斷線或實例重啟，Broker 遲遲沒收到 ACK。',
-          impact: '消費端自己的雙寫視窗發生故障，Broker 只能認定投遞可能失敗並準備重送。',
-          log: 'FAULT: Service B 於回傳 ACK 前中斷，Broker 將在超時後重送 msg-001',
+          desc: '就在 Shipping DB 已開出出貨單、出貨服務正要送出 ACK 的瞬間，網路斷線或實例重啟，Broker 遲遲沒收到 ACK。',
+          impact: '出貨服務自己的雙寫視窗發生故障，Broker 只能認定投遞可能失敗並準備重送。',
+          log: 'FAULT: 出貨服務於回傳 ACK 前中斷，Broker 將在超時後重送 evt-001',
           activeNodes: ['svcB', 'dbB', 'broker'],
           faultNode: 'svcB',
           faultEdge: { from: 'svcB', to: 'broker', label: '⚡ ACK 前中斷', tone: 'warn' },
           verdict: { tone: 'warn', text: '⚡ 未收到 ACK，等待重送' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'ACK TIMEOUT',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'REDELIVERY_QUEUED',
             brokerAck: 'LOST',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Broker 超時重送 msg-001 (#2) 給 Service B',
+          title: 'Broker 超時重送 evt-001 (#2) 給出貨服務',
           tag: '超時重送',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Broker 超過 ACK 時限後，重新將 msg-001 (#2) 投遞給恢復後的 Service B。',
-          impact: '重複訊息再次進入消費流程，即將觸發 DB B 的 Inbox 去重防護。',
-          log: 'Broker 超時重送 msg-001 (#2) 至 Service B',
+          desc: 'Broker 超過 ACK 時限後，重新將 evt-001 (#2) 投遞給恢復後的出貨服務。',
+          impact: '重複的 OrderPaid 再次進入消費流程，即將觸發 Shipping DB 的 Inbox 去重防護。',
+          log: 'Broker 超時重送 evt-001 (#2) 至出貨服務',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Retry #2', tone: 'warn' },
           packet: { from: 'broker', to: 'svcB', label: 'dup #2', tone: 'warn' },
-          verdict: { tone: 'warn', text: '⚡ 重送封包抵達 Service B' },
+          verdict: { tone: 'warn', text: '⚡ 重送封包抵達出貨服務' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'REDELIVERED',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
-            inboxSeen: 'YES (msg-001)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            inboxSeen: 'YES (evt-001)',
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Service B 透過 Inbox 去重並略過狀態寫入',
+          title: '出貨服務透過 Inbox 去重並略過重複開單',
           tag: '🛡️ Inbox 去重',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: 'Service B 開啟 TX B 嘗試寫入 inbox_messages(msg-001)，立即命中唯一鍵衝突！確認 msg-001 已於先前回合處理過，因此完全略過 consumer_state 更新（apply_count 維持 1），準備直接回傳 ACK。',
-          impact: '已成功完成去重驗證，不需重做狀態變更即可直接通知 Broker 結束投遞。',
-          log: 'Service B 命中 inbox_messages(msg-001) 去重攔截，略過狀態寫入 (apply_count=1)，準備直接回 ACK',
+          desc: '出貨服務開啟 Shipping TX 嘗試寫入 inbox_messages(evt-001)，立即命中唯一鍵衝突！確認 ORD-101 已於先前回合開立出貨單，因此完全略過寫入 shipments（ship_count 維持 1），準備直接回傳 ACK。',
+          impact: '已成功完成去重驗證，不需重複出貨即可直接通知 Broker 結束投遞。',
+          log: '出貨服務命中 inbox_messages(evt-001) 去重攔截，略過重複開單 (ship_count=1)，準備直接回 ACK',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
           edge: { from: 'svcB', to: 'dbB', label: 'Inbox 去重：略過', tone: 'ok' },
@@ -1423,46 +1423,46 @@
           verdict: { tone: 'ok', text: '🛡️ 已去重略過，準備直接 ACK' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'REDELIVERED',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-ok',
             inboxPill: 'DEDUP HIT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: '去重完成，Service B 直接回傳 ACK 清理佇列',
+          title: '去重完成，出貨服務直接回傳 ACK 清理佇列',
           tag: '✅ 去重直接 ACK',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: '因為 Inbox 已確認是重複訊息並略過處理，Service B 直接向 Message Broker 回傳 ACK，正式將 msg-001 自佇列移除。',
-          impact: '驗證完成：消費端雙寫破口已由 Inbox 完整修復，apply_count 嚴格等於 1，且不再重送。',
-          log: 'FINAL: Service B 去重後直接回傳 ACK；DB A = v1, DB B = v1, apply_count = 1',
+          desc: '因為 Inbox 已確認是重複通知並略過開單，出貨服務直接向 Message Broker 回傳 ACK，正式將 evt-001 自佇列移除。',
+          impact: '驗證完成：出貨端雙寫破口已由 Inbox 完整修復，ship_count 嚴格等於 1（只寄出 1 箱貨）。',
+          log: 'FINAL: 出貨服務去重後直接回傳 ACK；Order = PAID, 出貨單 = SHP-101, ship_count = 1',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
           edge: { from: 'svcB', to: 'broker', label: '去重直接 ACK', tone: 'ok' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'ok' },
-          verdict: { tone: 'ok', text: '✅ 去重直接 ACK・最終一致（apply_count = 1）' },
+          verdict: { tone: 'ok', text: '✅ 去重直接 ACK・最終一致（ship_count = 1）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-ok',
@@ -1473,26 +1473,26 @@
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
             inboxSeen: 'YES (blocked #2)',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         }
       ]
     },
     {
       id: 'outbox-without-inbox',
-      title: '反例 06：僅有 Outbox、缺少 Inbox 去重',
+      title: '反例 06：僅有 Outbox、缺少 Inbox 去重（重複寄出 2 箱貨）',
       usesRelay: true,
       usesInbox: false,
       steps: [
         {
-          title: '初始狀態（消費端未啟用 Inbox 去重）',
+          title: '初始狀態（出貨服務未啟用 Inbox 去重）',
           tag: 'STEP 0 初始基準',
           tagTone: '',
           narTone: '',
-          desc: '系統處於初始基準：DB A 與 DB B 皆為 v0（apply_count = 0），outbox_messages 為空；注意此情境刻意關閉 DB B 的 inbox_messages 去重防線。',
-          impact: '將演示為何「只有 Outbox 不夠」，一旦重送仍會造成重複套用。',
-          log: 'INIT: DB A = v0, outbox = 空, Broker = EMPTY, DB B = v0 (Inbox DISABLED), apply_count = 0',
+          desc: '系統處於初始基準：ORD-101 為 PENDING，outbox_messages 為空，Shipping DB 尚未開單（ship_count = 0）；注意此情境刻意關閉 Shipping DB 的 inbox_messages 去重防線。',
+          impact: '將演示為何「只有 Outbox 不夠」，一旦重送就會導致倉庫重複寄出 2 箱貨。',
+          log: 'INIT: Order = PENDING, outbox = 空, Broker = EMPTY, 出貨單 = NONE (Inbox DISABLED), ship_count = 0',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
           state: makeState({
@@ -1500,26 +1500,26 @@
           })
         },
         {
-          title: 'TX A 原子寫入 DB A 與 Outbox 表',
+          title: 'Order TX 原子寫入訂單表與 Outbox 表',
           tag: '本地 ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Service A 正確套用了 Transactional Outbox，原子寫入 entity_state(v1) 與 outbox_messages(msg-001, PENDING)。',
-          impact: '生產端不會遺失事件，但消費端 DB B 此情境未建立 inbox_messages 去重防線。',
-          log: 'TX A COMMIT: entity_state=v1, outbox_messages(msg-001, PENDING)',
+          desc: '訂單服務正確套用了 Transactional Outbox，原子寫入 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。',
+          impact: '訂單服務保證不漏發事件，但下游出貨服務此情境沒有建立 inbox_messages 去重防線。',
+          log: 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)',
           activeNodes: ['svcA', 'dbA'],
           txA: true,
-          edge: { from: 'svcA', to: 'dbA', label: 'TX A Commit', tone: 'accent' },
-          packet: { from: 'svcA', to: 'dbA', label: 'TX A', tone: 'accent' },
+          edge: { from: 'svcA', to: 'dbA', label: 'Order TX Commit', tone: 'accent' },
+          packet: { from: 'svcA', to: 'dbA', label: 'Order TX', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
             entityPill: 'COMMITTED',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'READY',
             inboxSeen: 'DISABLED'
@@ -1532,14 +1532,14 @@
           narTone: '',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 透過 CDC 自 DB A WAL 讀取到 msg-001。'
-              : 'Outbox Relay 輪詢領取 DB A 中 status = PENDING 的 msg-001。';
+              ? 'Outbox Relay 透過 CDC 自 Order DB WAL 讀取到 evt-001。'
+              : 'Outbox Relay 輪詢領取 Order DB 中 status = PENDING 的 evt-001。';
           },
           impact: '準備發布至 Message Broker。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 擷取到 msg-001 (status = PENDING)'
-              : 'Relay [Polling] 領取到 msg-001 (status = PENDING)';
+              ? 'Relay [CDC] 擷取到 evt-001 (status = PENDING)'
+              : 'Relay [Polling] 領取到 evt-001 (status = PENDING)';
           },
           activeNodes: ['dbA', 'relay'],
           edge: {
@@ -1550,63 +1550,63 @@
             },
             tone: 'accent'
           },
-          packet: { from: 'dbA', to: 'relay', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'dbA', to: 'relay', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'READING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'FETCHED',
             inboxSeen: 'DISABLED'
           })
         },
         {
-          title: 'Relay 投遞 msg-001 至 Broker',
+          title: 'Relay 投遞 evt-001 至 Broker',
           tag: 'At-Least-Once',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Outbox Relay 將 msg-001 投遞至 Message Broker 並取得確認，準備更新 outbox_messages。',
+          desc: 'Outbox Relay 將 evt-001 投遞至 Message Broker 並取得確認，準備更新 outbox_messages。',
           impact: '生產端保證至少送達一次，目前 outbox_messages 仍為 PENDING。',
-          log: 'Relay 已投遞 msg-001 至 Broker（準備更新 outbox_messages）',
+          log: 'Relay 已投遞 evt-001 至 Broker（準備更新 outbox_messages）',
           activeNodes: ['relay', 'broker'],
           edge: { from: 'relay', to: 'broker', label: 'Publish', tone: 'accent' },
-          packet: { from: 'relay', to: 'broker', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'relay', to: 'broker', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
             outboxPill: 'PENDING',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PENDING',
             outboxRelay: 'PUBLISHING',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING',
             inboxSeen: 'DISABLED'
           })
         },
         {
-          title: 'Relay 更新 DB A：outbox_messages → PUBLISHED',
+          title: 'Relay 更新 Order DB：outbox_messages → PUBLISHED',
           tag: '更新為 PUBLISHED',
           tagTone: 'ok',
           narTone: 'ok',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Outbox Relay 提交 CDC Offset 並同步將 DB A 的 outbox_messages.status 更新為 PUBLISHED。'
-              : 'Outbox Relay 回寫 DB A，將 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
+              ? 'Outbox Relay 提交 CDC Offset 並同步將 Order DB 的 outbox_messages.status 更新為 PUBLISHED。'
+              : 'Outbox Relay 回寫 Order DB，將 outbox_messages.status 由 PENDING 更新為 PUBLISHED。';
           },
-          impact: '生產端已完成可靠發送與標記。',
-          log: 'Relay 更新 DB A outbox_messages(msg-001).status = PUBLISHED',
+          impact: '訂單服務端已完成可靠發送與標記。',
+          log: 'Relay 更新 Order DB outbox_messages(evt-001).status = PUBLISHED',
           activeNodes: ['relay', 'dbA'],
           edge: {
             from: 'relay',
@@ -1620,85 +1620,85 @@
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'ENQUEUED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'IN_FLIGHT',
             brokerAck: 'PENDING',
             inboxSeen: 'DISABLED'
           })
         },
         {
-          title: 'Broker 派送 msg-001（無 Inbox 保護）',
+          title: 'Broker 派送 evt-001（出貨服務無 Inbox 保護）',
           tag: '首次派送',
           tagTone: 'accent',
           narTone: '',
-          desc: 'Message Broker 將 msg-001 送至未實作去重邏輯的 Service B。',
-          impact: '一旦任何環節觸發重送，Service B 將無法分辨封包是否曾經處理過。',
-          log: 'Broker 派送 msg-001 至無 Inbox 防線的 Service B',
+          desc: 'Message Broker 將 evt-001 送至未實作去重邏輯的出貨服務。',
+          impact: '一旦任何環節觸發重送，出貨服務將無法分辨這筆訂單是不是已經發過貨。',
+          log: 'Broker 派送 evt-001 至無 Inbox 防線的出貨服務',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Deliver', tone: 'accent' },
-          packet: { from: 'broker', to: 'svcB', label: 'msg-001', tone: 'accent' },
+          packet: { from: 'broker', to: 'svcB', label: 'evt-001', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxSeen: 'DISABLED'
           })
         },
         {
-          title: 'Service B 首次更新 DB B 並 COMMIT',
-          tag: '首次套用',
+          title: '出貨服務首次開立出貨單並 COMMIT',
+          tag: '首次開單',
           tagTone: 'ok',
           narTone: '',
-          desc: 'Service B 更新 consumer_state 至 v1（apply_count = 1）並提交 DB B，但沒有同步紀錄任何 message_id 去重指紋。',
-          impact: '第一次結果看起來正確，然而風險尚未引爆。',
-          log: 'DB B COMMIT: consumer_state=v1, apply_count = 1（無 inbox_messages 紀錄）',
+          desc: '出貨服務新增出貨單 SHP-101（ship_count = 1）並提交 Shipping DB，但沒有同步紀錄任何 evt-001 去重指紋。',
+          impact: '第一次結果看起來完全正常，然而風險尚未引爆。',
+          log: 'Shipping DB COMMIT: 新增 SHP-101, ship_count = 1（無 inbox_messages 紀錄）',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'apply #1', tone: 'accent' },
-          packet: { from: 'svcB', to: 'dbB', label: 'apply #1', tone: 'accent' },
+          edge: { from: 'svcB', to: 'dbB', label: 'ship #1', tone: 'accent' },
+          packet: { from: 'svcB', to: 'dbB', label: 'SHP-101', tone: 'accent' },
           verdict: { tone: '', text: '演練進行中' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-changed',
             brokerPill: 'UNACKED',
-            brokerMsg: 'msg-001 (v1)',
+            brokerMsg: 'evt-001 (Paid)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-warn',
             inboxPill: 'NO DEDUP',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
@@ -1706,126 +1706,126 @@
           tag: '⚡ ACK 前中斷',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Service B 在回傳 ACK 前連線中斷，Broker 收不到確認，決定重新投遞 msg-001。',
-          impact: 'At-Least-Once 機制正按預期重試投遞，壓力即將考驗消費端。',
-          log: 'FAULT: ACK 前連線中斷，Broker 排程重送 msg-001 (#2)',
+          desc: '出貨服務在回傳 ACK 前連線中斷，Broker 收不到確認，決定重新投遞 evt-001。',
+          impact: 'At-Least-Once 機制正按預期重試投遞，壓力即將考驗沒有 Inbox 的出貨服務。',
+          log: 'FAULT: ACK 前連線中斷，Broker 排程重送 evt-001 (#2)',
           activeNodes: ['svcB', 'broker'],
           faultNode: 'svcB',
           faultEdge: { from: 'svcB', to: 'broker', label: '⚡ ACK 遺失', tone: 'warn' },
           verdict: { tone: 'warn', text: '⚡ Broker 準備重送' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'REDELIVERING',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'REDELIVERY_QUEUED',
             brokerAck: 'LOST',
             inboxCard: 'is-warn',
             inboxPill: 'VULNERABLE',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: 'Broker 重送 msg-001 (#2) 給無去重的 Service B',
+          title: 'Broker 重送 evt-001 (#2) 給無去重的出貨服務',
           tag: '重送抵達',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Broker 重新派送 msg-001 (#2) 至 Service B，由於缺乏 Inbox 紀錄，Service B 將其視為全新請求。',
-          impact: '消費端即將重複套用同一個事件。',
-          log: 'Broker 重送 msg-001 (#2) 至 Service B（無 Inbox 防線）',
+          desc: 'Broker 重新派送 evt-001 (#2) 至出貨服務，由於缺乏 Inbox 紀錄，出貨服務將它視為全新付款通知。',
+          impact: '倉庫即將為同一張 ORD-101 訂單再開立一張新出貨單。',
+          log: 'Broker 重送 evt-001 (#2) 至出貨服務（無 Inbox 防線）',
           activeNodes: ['broker', 'svcB'],
           edge: { from: 'broker', to: 'svcB', label: 'Retry #2', tone: 'warn' },
           packet: { from: 'broker', to: 'svcB', label: 'dup #2', tone: 'warn' },
-          verdict: { tone: 'warn', text: '⚡ 重送封包進入 Service B' },
+          verdict: { tone: 'warn', text: '⚡ 重送封包進入出貨服務' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'DELIVERED #2',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-warn',
             inboxPill: 'NO DEDUP',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v1',
-            applyCount: '1'
+            shipment: 'SHP-101',
+            shipCount: '1'
           })
         },
         {
-          title: '缺少 Inbox 保護，重複套用狀態變更',
-          tag: '❌ 重複套用',
+          title: '缺少 Inbox 保護，重複開立第二張出貨單！',
+          tag: '❌ 重複出貨',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '因為沒有 inbox_messages 去重檢查，Service B 再次對 DB B 執行變更邏輯，導致 apply_count 累加為 2！',
-          impact: '若消費端包含累加計算或觸發副作用，數據已被永久污染。',
-          log: 'ERROR: 缺乏 Inbox 攔截，msg-001 (#2) 再次套用狀態變更 (apply_count = 2)',
+          desc: '因為沒有 inbox_messages 去重檢查，出貨服務再次對 Shipping DB 執行開單，導致同一筆 ORD-101 寄出 2 箱貨（ship_count = 2）！',
+          impact: '顧客只買 1 件卻收到 2 箱商品，庫存與物流成本已蒙受實質損失。',
+          log: 'ERROR: 缺乏 Inbox 攔截，evt-001 (#2) 再次開立 SHP-102 (ship_count = 2)',
           activeNodes: ['svcB', 'dbB'],
           faultNode: 'dbB',
           txB: true,
-          edge: { from: 'svcB', to: 'dbB', label: 'RE-APPLY #2!', tone: 'danger' },
-          packet: { from: 'svcB', to: 'dbB', label: 'DUP APPLY', tone: 'danger' },
-          verdict: { tone: 'danger', text: '❌ 狀態異常：重複套用（apply_count = 2）' },
+          edge: { from: 'svcB', to: 'dbB', label: 'DUP SHP-102!', tone: 'danger' },
+          packet: { from: 'svcB', to: 'dbB', label: 'DUP SHIP', tone: 'danger' },
+          verdict: { tone: 'danger', text: '❌ 狀態異常：重複出貨（ship_count = 2）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-warn',
             brokerPill: 'DELIVERED #2',
-            brokerMsg: 'msg-001 (#2)',
+            brokerMsg: 'evt-001 (#2)',
             brokerState: 'UNACKED',
             brokerAck: 'WAITING',
             inboxCard: 'is-danger',
-            inboxPill: 'DUP APPLIED',
+            inboxPill: 'DUP SHIPPED',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v1',
-            applyCount: '2 (重複!)'
+            shipment: '2 張出貨單!',
+            shipCount: '2 (重複!)'
           })
         },
         {
           title: '回傳 ACK 後結論：只有 Outbox 不夠，必須與 Inbox 合圍',
-          tag: '❌ 狀態異常',
+          tag: '❌ 重複出貨',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: 'Service B 送出 ACK 清空 Broker，但 DB B 的 apply_count 已停留在 2。Outbox 只解決「不漏發」，「不重做」必須交給 Inbox 或自然冪等完成。',
+          desc: '出貨服務送出 ACK 清空 Broker，但 Shipping DB 的 ship_count 已停留在 2。Outbox 只保證「不會漏出貨」，「不會重複出貨」必須交給 Inbox 去重完成。',
           impact: '完整防線缺一不可：Outbox 負責生產端 At-Least-Once，Inbox 負責將其收斂為 Effectively-Once。',
-          log: 'FINAL: Service B 送出 ACK，但 DB B apply_count = 2（重複副作用已發生）',
+          log: 'FINAL: 出貨服務送出 ACK，但 Shipping DB ship_count = 2（已重複寄出 2 箱貨）',
           activeNodes: ['svcB', 'broker', 'dbA', 'dbB'],
           faultNode: 'dbB',
           edge: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
           packet: { from: 'svcB', to: 'broker', label: 'ACK', tone: 'danger' },
-          verdict: { tone: 'danger', text: '❌ 狀態異常：重複套用（apply_count = 2）' },
+          verdict: { tone: 'danger', text: '❌ 狀態異常：重複出貨（ship_count = 2）' },
           state: makeState({
             entityCard: 'is-ok',
-            entityPill: 'v1',
-            entityVer: 'v1',
-            entityTx: 'COMMITTED',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
             outboxPill: 'PUBLISHED',
-            outboxId: 'msg-001',
+            outboxId: 'evt-001',
             outboxStatus: 'PUBLISHED',
             outboxRelay: 'DONE',
             brokerCard: 'is-ok',
@@ -1836,8 +1836,8 @@
             inboxCard: 'is-danger',
             inboxPill: 'CORRUPTED',
             inboxSeen: 'DISABLED',
-            consumerVer: 'v1',
-            applyCount: '2 (異常!)'
+            shipment: '2 張出貨單!',
+            shipCount: '2 (重複!)'
           })
         }
       ]
@@ -1871,14 +1871,14 @@
     pillEl.textContent = pillText;
   }
 
-  function applyValueTone(el, valText) {
+  function applyValueTone(el, valText, warnPending) {
     if (!el) return;
     el.classList.remove('is-danger', 'is-ok', 'is-warn');
-    if (/2 \(|ROLLED_BACK|LOST|幻覺|錯誤|\(舊\)/.test(valText)) {
+    if (/2 \(|2 張|ROLLED_BACK|LOST|幽靈|漏出貨|錯誤/.test(valText)) {
       el.classList.add('is-danger');
-    } else if (/blocked|CONSISTENT|COMMITTED|PUBLISHED|ACKED|CLEARED/.test(valText)) {
+    } else if (/blocked|CONSISTENT|COMMITTED|PUBLISHED|ACKED|CLEARED|^PAID$|^SHP-101$/.test(valText)) {
       el.classList.add('is-ok');
-    } else if (/PENDING|REDELIVER|IN_FLIGHT/.test(valText)) {
+    } else if ((warnPending && /PENDING/.test(valText)) || /REDELIVER|IN_FLIGHT/.test(valText)) {
       el.classList.add('is-warn');
     }
   }
@@ -1886,10 +1886,15 @@
   function renderStateCards(scenario, step) {
     var st = step.state;
     applyCardState(stateEls.cardEntity, stateEls.pillEntity, st.entityCard, st.entityPill);
-    stateEls.valEntityId.textContent = st.entityId;
-    stateEls.valEntityVer.textContent = st.entityVer;
-    stateEls.valEntityTx.textContent = st.entityTx;
-    applyValueTone(stateEls.valEntityTx, st.entityTx);
+    stateEls.valOrderId.textContent = st.orderId;
+    stateEls.valOrderStatus.textContent = st.orderStatus;
+    stateEls.valOrderTx.textContent = st.orderTx;
+    applyValueTone(
+      stateEls.valOrderStatus,
+      st.orderTx === 'ROLLED_BACK' ? 'ROLLED_BACK' : st.orderStatus,
+      false
+    );
+    applyValueTone(stateEls.valOrderTx, st.orderTx, false);
 
     applyCardState(stateEls.cardOutbox, stateEls.pillOutbox, st.outboxCard, st.outboxPill);
     stateEls.valOutboxId.textContent = st.outboxId;
@@ -1900,20 +1905,20 @@
       ? 'CDC (' + st.outboxRelay + ')'
       : 'POLL (' + st.outboxRelay + ')';
     stateEls.valOutboxRelay.textContent = relayDisplay;
-    applyValueTone(stateEls.valOutboxStatus, st.outboxStatus);
+    applyValueTone(stateEls.valOutboxStatus, st.outboxStatus, true);
 
     applyCardState(stateEls.cardBroker, stateEls.pillBroker, st.brokerCard, st.brokerPill);
     stateEls.valBrokerMsg.textContent = st.brokerMsg;
     stateEls.valBrokerState.textContent = st.brokerState;
     stateEls.valBrokerAck.textContent = st.brokerAck;
-    applyValueTone(stateEls.valBrokerAck, st.brokerAck);
+    applyValueTone(stateEls.valBrokerAck, st.brokerAck, true);
 
     applyCardState(stateEls.cardInbox, stateEls.pillInbox, st.inboxCard, st.inboxPill);
     stateEls.valInboxSeen.textContent = st.inboxSeen;
-    stateEls.valConsumerVer.textContent = st.consumerVer;
-    stateEls.valApplyCount.textContent = st.applyCount;
-    applyValueTone(stateEls.valConsumerVer, st.consumerVer);
-    applyValueTone(stateEls.valApplyCount, st.applyCount);
+    stateEls.valShipment.textContent = st.shipment;
+    stateEls.valShipCount.textContent = st.shipCount;
+    applyValueTone(stateEls.valShipment, st.shipment, false);
+    applyValueTone(stateEls.valShipCount, st.shipCount, false);
   }
 
   function renderVerdict(step) {
@@ -2057,7 +2062,7 @@
   }
 
   /* ========================================================================
-     HiDPI Canvas Topology Renderer
+     Shared HiDPI Canvas Drawing Primitives (Used by Sec 01 & Sec 03)
      ======================================================================== */
   function toneColor(palette, tone) {
     if (tone === 'ok') return palette.ok;
@@ -2139,6 +2144,565 @@
     ctx.restore();
   }
 
+  /* ========================================================================
+     Section 01: Side-by-Side Dual-Write Micro-Animation Engine
+     ======================================================================== */
+  var DUAL_WRITE_CONFIGS = {
+    orderA: {
+      canvasId: 'oi-dw-canvas-a',
+      playBtnId: 'oi-dw-play-a',
+      captionId: 'oi-dw-caption-a',
+      stepsSelector: '[data-oi-dw-steps="orderA"] [data-step]',
+      steps: [
+        {
+          caption: '待機：顧客對訂單 ORD-101 發起付款，訂單服務準備寫入兩邊系統。',
+          captionTone: '',
+          svc: { sub: 'Order Service', state: 'idle' },
+          db: { sub: 'PENDING', state: 'idle' },
+          broker: { sub: '待機', state: 'idle' },
+          leftEdge: null,
+          rightEdge: null,
+          packet: null,
+          mismatchPill: null
+        },
+        {
+          caption: '1. 先寫 Order DB：ORD-101 提交成為 PAID ✓（顧客已扣款）。',
+          captionTone: 'ok',
+          svc: { sub: 'Order Service', state: 'active' },
+          db: { sub: 'PAID ✓', state: 'ok' },
+          broker: { sub: '待機', state: 'idle' },
+          leftEdge: { tone: 'ok', label: '1. COMMIT PAID', dashed: false },
+          rightEdge: null,
+          packet: { edge: 'left', tone: 'ok', animate: true },
+          mismatchPill: null
+        },
+        {
+          caption: '2. ⚡ 非原子視窗中斷：正要發 OrderPaid 前服務當機，Broker 沒收到！',
+          captionTone: 'danger',
+          svc: { sub: '⚡ 服務當機', state: 'danger' },
+          db: { sub: 'PAID ✓', state: 'ok' },
+          broker: { sub: '未收到 · 0 出貨', state: 'danger' },
+          leftEdge: { tone: 'ok', label: '', dashed: false },
+          rightEdge: { tone: 'danger', label: '⚡ 非原子視窗中斷', dashed: true },
+          packet: { edge: 'right', tone: 'danger', haltAt: 0.74 },
+          mismatchPill: null
+        },
+        {
+          caption: '結果（漏出貨）：顧客已付款 PAID，倉庫卻永遠收不到出貨通知。',
+          captionTone: 'danger',
+          svc: { sub: '重啟後已遺忘', state: 'idle' },
+          db: { sub: 'PAID ✓', state: 'ok' },
+          broker: { sub: '未收到 · 0 出貨', state: 'danger' },
+          leftEdge: { tone: 'ok', label: '', dashed: false },
+          rightEdge: { tone: 'danger', label: '', dashed: true },
+          packet: null,
+          mismatchPill: 'PAID ✓ ≠ 0 出貨 ✗'
+        }
+      ]
+    },
+    orderB: {
+      canvasId: 'oi-dw-canvas-b',
+      playBtnId: 'oi-dw-play-b',
+      captionId: 'oi-dw-caption-b',
+      stepsSelector: '[data-oi-dw-steps="orderB"] [data-step]',
+      steps: [
+        {
+          caption: '待機：顧客對訂單 ORD-101 發起付款，這次改為先發 Broker 再寫 DB。',
+          captionTone: '',
+          svc: { sub: 'Order Service', state: 'idle' },
+          db: { sub: 'PENDING', state: 'idle' },
+          broker: { sub: '待機', state: 'idle' },
+          leftEdge: null,
+          rightEdge: null,
+          packet: null,
+          mismatchPill: null
+        },
+        {
+          caption: '1. 先發事件：OrderPaid 已送進 Broker ✓，訊息送出後再也無法撤回。',
+          captionTone: 'warn',
+          svc: { sub: 'Order Service', state: 'warn' },
+          db: { sub: 'PENDING', state: 'idle' },
+          broker: { sub: 'OrderPaid ✓', state: 'warn' },
+          leftEdge: null,
+          rightEdge: { tone: 'warn', label: '1. Publish OrderPaid', dashed: false },
+          packet: { edge: 'right', tone: 'warn', animate: true },
+          mismatchPill: null
+        },
+        {
+          caption: '2. ⚡ Order DB 回滾：鎖衝突或驗證失敗觸發 ROLLBACK，訂單根本沒成立！',
+          captionTone: 'danger',
+          svc: { sub: '寫入失敗', state: 'danger' },
+          db: { sub: 'ROLLBACK ✗', state: 'danger' },
+          broker: { sub: 'OrderPaid ✓', state: 'warn' },
+          leftEdge: { tone: 'danger', label: '⚡ ROLLBACK', dashed: true },
+          rightEdge: { tone: 'warn', label: '', dashed: false },
+          packet: { edge: 'left', tone: 'danger', haltAt: 0.74 },
+          mismatchPill: null
+        },
+        {
+          caption: '結果（沒成交卻出貨）：Order DB 仍是 PENDING，倉庫卻已寄出 SHP-101。',
+          captionTone: 'danger',
+          svc: { sub: 'Order Service', state: 'idle' },
+          db: { sub: 'ROLLBACK ✗', state: 'danger' },
+          broker: { sub: '誤出貨 SHP-101!', state: 'danger' },
+          leftEdge: { tone: 'danger', label: '', dashed: true },
+          rightEdge: { tone: 'warn', label: '', dashed: false },
+          packet: null,
+          mismatchPill: '未成交 ✗ ≠ 已出貨 !'
+        }
+      ]
+    }
+  };
+
+  var dualWriteControllers = [];
+
+  function initDualWriteMiniStages() {
+    var dualSectionEl = document.getElementById('sec-dual-write');
+    var keys = ['orderA', 'orderB'];
+
+    keys.forEach(function (key) {
+      var cfg = DUAL_WRITE_CONFIGS[key];
+      var dwCanvas = document.getElementById(cfg.canvasId);
+      var dwPlayBtn = document.getElementById(cfg.playBtnId);
+      var dwCaption = document.getElementById(cfg.captionId);
+      var stepBtns = document.querySelectorAll(cfg.stepsSelector);
+
+      if (!dwCanvas) return;
+
+      var ctrl = {
+        key: key,
+        stepIdx: prefersReducedMotion ? cfg.steps.length - 1 : 0,
+        isPlaying: false,
+        userPaused: false,
+        inView: false,
+        packetT: 1,
+        rafId: null,
+        timerId: null
+      };
+
+      function getTriGeometry(width) {
+        var boxW = Math.min(138, Math.max(114, Math.floor(width * 0.40)));
+        var boxH = 44;
+        var svc = { x: width / 2, y: 36, title: '訂單服務' };
+        var db = {
+          x: Math.max(boxW / 2 + 8, width * 0.25),
+          y: 148,
+          title: 'Order DB'
+        };
+        var broker = {
+          x: Math.min(width - boxW / 2 - 8, width * 0.75),
+          y: 148,
+          title: 'Broker → 出貨'
+        };
+        var hh = boxH / 2;
+        var leftP0 = { x: svc.x - boxW * 0.22, y: svc.y + hh };
+        var leftP1 = { x: db.x + boxW * 0.12, y: db.y - hh };
+        var leftCp = { x: (leftP0.x + leftP1.x) / 2 - 14, y: (leftP0.y + leftP1.y) / 2 };
+
+        var rightP0 = { x: svc.x + boxW * 0.22, y: svc.y + hh };
+        var rightP1 = { x: broker.x - boxW * 0.12, y: broker.y - hh };
+        var rightCp = { x: (rightP0.x + rightP1.x) / 2 + 14, y: (rightP0.y + rightP1.y) / 2 };
+
+        return {
+          width: width,
+          boxW: boxW,
+          boxH: boxH,
+          svc: svc,
+          db: db,
+          broker: broker,
+          left: {
+            p0: leftP0,
+            cp: leftCp,
+            p1: leftP1,
+            labelPos: { x: quadPoint(leftP0, leftCp, leftP1, 0.28).x - 8, y: 77 }
+          },
+          right: {
+            p0: rightP0,
+            cp: rightCp,
+            p1: rightP1,
+            labelPos: { x: quadPoint(rightP0, rightCp, rightP1, 0.28).x + 8, y: 77 }
+          }
+        };
+      }
+
+      function drawMini() {
+        var palette = KA.getPalette();
+        var setup = KA.setupHiDPICanvas(dwCanvas, 196);
+        if (!setup || !setup.ctx) return;
+        var ctx = setup.ctx;
+        var g = getTriGeometry(setup.width);
+        var st = cfg.steps[ctrl.stepIdx];
+
+        ctx.clearRect(0, 0, setup.width, setup.height);
+
+        // Subtle grid
+        ctx.save();
+        ctx.strokeStyle = palette.border;
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = 1;
+        for (var gx = 24; gx < setup.width; gx += 28) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, setup.height);
+          ctx.stroke();
+        }
+        for (var gy = 24; gy < setup.height; gy += 28) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(setup.width, gy);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Base inactive connectors
+        [g.left, g.right].forEach(function (curve) {
+          ctx.save();
+          ctx.strokeStyle = palette.borderStrong;
+          ctx.globalAlpha = 0.45;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(curve.p0.x, curve.p0.y);
+          ctx.quadraticCurveTo(curve.cp.x, curve.cp.y, curve.p1.x, curve.p1.y);
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        function drawMiniEdge(curve, edgeSpec) {
+          if (!edgeSpec) return;
+          var col = toneColor(palette, edgeSpec.tone);
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.4;
+          if (edgeSpec.dashed) {
+            ctx.setLineDash([5, 4]);
+          }
+          ctx.beginPath();
+          ctx.moveTo(curve.p0.x, curve.p0.y);
+          ctx.quadraticCurveTo(curve.cp.x, curve.cp.y, curve.p1.x, curve.p1.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          var ang = quadAngle(curve.p0, curve.cp, curve.p1, 0.98);
+          drawArrowHead(ctx, curve.p1.x, curve.p1.y, ang, col);
+          ctx.restore();
+
+          if (edgeSpec.label) {
+            drawPillLabel(
+              ctx,
+              curve.labelPos.x,
+              curve.labelPos.y,
+              edgeSpec.label,
+              col,
+              palette.surface,
+              col,
+              setup.width
+            );
+          }
+        }
+
+        drawMiniEdge(g.left, st.leftEdge);
+        drawMiniEdge(g.right, st.rightEdge);
+
+        // Draw packet orb or halted burst
+        if (st.packet) {
+          var pCurve = st.packet.edge === 'left' ? g.left : g.right;
+          var t = st.packet.haltAt
+            ? st.packet.haltAt
+            : prefersReducedMotion
+            ? 0.78
+            : ctrl.packetT;
+          var pos = quadPoint(pCurve.p0, pCurve.cp, pCurve.p1, t);
+          var pCol = toneColor(palette, st.packet.tone);
+          var pHalo = toneSoft(palette, st.packet.tone);
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 11, 0, Math.PI * 2);
+          ctx.fillStyle = pHalo;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = pCol;
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = palette.surface;
+          ctx.stroke();
+
+          if (st.packet.haltAt) {
+            ctx.strokeStyle = palette.surface;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(pos.x - 2.6, pos.y - 2.6);
+            ctx.lineTo(pos.x + 2.6, pos.y + 2.6);
+            ctx.moveTo(pos.x + 2.6, pos.y - 2.6);
+            ctx.lineTo(pos.x - 2.6, pos.y + 2.6);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Draw Step 3 asymmetry comparison pill centered cleanly in corridor
+        if (st.mismatchPill) {
+          var midY = 94;
+          ctx.save();
+          ctx.strokeStyle = palette.danger;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(g.db.x + g.boxW * 0.28, g.db.y - g.boxH / 2);
+          ctx.lineTo(setup.width / 2 - 22, midY + 10);
+          ctx.moveTo(g.broker.x - g.boxW * 0.28, g.broker.y - g.boxH / 2);
+          ctx.lineTo(setup.width / 2 + 22, midY + 10);
+          ctx.stroke();
+          ctx.restore();
+
+          drawPillLabel(
+            ctx,
+            setup.width / 2,
+            midY,
+            st.mismatchPill,
+            palette.danger,
+            palette.dangerSoft,
+            palette.danger,
+            setup.width
+          );
+        }
+
+        // Draw 3 Nodes
+        function drawMiniNode(node, spec) {
+          var x = node.x - g.boxW / 2;
+          var y = node.y - g.boxH / 2;
+          var fill = palette.surface;
+          var stroke = palette.borderStrong;
+          var lw = 1.3;
+          var titleCol = palette.ink;
+          var subCol = palette.muted;
+
+          if (spec.state === 'ok') {
+            fill = palette.okSoft;
+            stroke = palette.ok;
+            lw = 2;
+            subCol = palette.ok;
+          } else if (spec.state === 'warn') {
+            fill = palette.warnSoft;
+            stroke = palette.warn;
+            lw = 2;
+            subCol = palette.warn;
+          } else if (spec.state === 'danger') {
+            fill = palette.dangerSoft;
+            stroke = palette.danger;
+            lw = 2.1;
+            titleCol = palette.danger;
+            subCol = palette.danger;
+          } else if (spec.state === 'active') {
+            fill = palette.elevated;
+            stroke = palette.accent;
+            lw = 2;
+            subCol = palette.accent;
+          }
+
+          ctx.save();
+          drawRoundedRect(ctx, x, y, g.boxW, g.boxH, 9);
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = '700 12px "Plus Jakarta Sans", "Noto Sans TC", sans-serif';
+          ctx.fillStyle = titleCol;
+          ctx.fillText(node.title, node.x, node.y - 8);
+
+          ctx.font = '600 10px "JetBrains Mono", "Noto Sans TC", sans-serif';
+          ctx.fillStyle = subCol;
+          ctx.fillText(spec.sub, node.x, node.y + 9);
+          ctx.restore();
+        }
+
+        drawMiniNode(g.svc, st.svc);
+        drawMiniNode(g.db, st.db);
+        drawMiniNode(g.broker, st.broker);
+      }
+
+      function syncUI() {
+        var st = cfg.steps[ctrl.stepIdx];
+        if (dwCaption) {
+          dwCaption.className = 'oi-dw-caption';
+          if (st.captionTone) {
+            dwCaption.classList.add('is-' + st.captionTone);
+          }
+          dwCaption.textContent = st.caption;
+        }
+        if (dwPlayBtn) {
+          dwPlayBtn.textContent = ctrl.isPlaying ? '⏸ 暫停' : '▶ 播放';
+          dwPlayBtn.setAttribute('aria-pressed', ctrl.isPlaying ? 'true' : 'false');
+        }
+        for (var i = 0; i < stepBtns.length; i++) {
+          var b = stepBtns[i];
+          var bIdx = Number(b.dataset.step);
+          var isAct = bIdx === ctrl.stepIdx;
+          b.classList.remove('is-active', 'is-warn', 'is-danger');
+          if (isAct) {
+            b.classList.add('is-active');
+            if (st.captionTone === 'warn') b.classList.add('is-warn');
+            if (st.captionTone === 'danger') b.classList.add('is-danger');
+          }
+          b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        }
+      }
+
+      function stopAnim() {
+        if (ctrl.rafId) {
+          root.cancelAnimationFrame(ctrl.rafId);
+          ctrl.rafId = null;
+        }
+      }
+
+      function clearStepTimer() {
+        if (ctrl.timerId) {
+          clearTimeout(ctrl.timerId);
+          ctrl.timerId = null;
+        }
+      }
+
+      function setStep(idx, triggerAnim) {
+        ctrl.stepIdx = Math.max(0, Math.min(cfg.steps.length - 1, idx));
+        syncUI();
+        stopAnim();
+
+        var st = cfg.steps[ctrl.stepIdx];
+        if (triggerAnim && st.packet && st.packet.animate && !prefersReducedMotion) {
+          ctrl.packetT = 0.12;
+          var startTs = null;
+          var duration = 560;
+          function tick(ts) {
+            if (!startTs) startTs = ts;
+            var raw = Math.min(1, (ts - startTs) / duration);
+            var eased = 1 - Math.pow(1 - raw, 3);
+            ctrl.packetT = 0.12 + eased * 0.66;
+            drawMini();
+            if (raw < 1) {
+              ctrl.rafId = root.requestAnimationFrame(tick);
+            } else {
+              ctrl.rafId = null;
+            }
+          }
+          ctrl.rafId = root.requestAnimationFrame(tick);
+        } else {
+          ctrl.packetT = 0.78;
+          drawMini();
+        }
+      }
+
+      function scheduleNext() {
+        clearStepTimer();
+        if (!ctrl.isPlaying) return;
+        var delay = ctrl.stepIdx === cfg.steps.length - 1 ? 3200 : 2200;
+        ctrl.timerId = setTimeout(function () {
+          if (!ctrl.isPlaying) return;
+          var nextIdx = (ctrl.stepIdx + 1) % cfg.steps.length;
+          setStep(nextIdx, true);
+          scheduleNext();
+        }, delay);
+      }
+
+      function startPlay() {
+        if (ctrl.isPlaying) return;
+        ctrl.isPlaying = true;
+        syncUI();
+        scheduleNext();
+      }
+
+      function pausePlay(byUser) {
+        if (byUser) ctrl.userPaused = true;
+        ctrl.isPlaying = false;
+        clearStepTimer();
+        syncUI();
+      }
+
+      if (dwPlayBtn) {
+        dwPlayBtn.addEventListener('click', function () {
+          if (ctrl.isPlaying) {
+            pausePlay(true);
+          } else {
+            ctrl.userPaused = false;
+            if (ctrl.stepIdx === cfg.steps.length - 1) {
+              setStep(0, true);
+            }
+            startPlay();
+          }
+        });
+      }
+
+      for (var i = 0; i < stepBtns.length; i++) {
+        (function (btn) {
+          btn.addEventListener('click', function () {
+            pausePlay(true);
+            setStep(Number(btn.dataset.step) || 0, true);
+          });
+        })(stepBtns[i]);
+      }
+
+      ctrl.redraw = drawMini;
+      ctrl.onVisibility = function (visible) {
+        ctrl.inView = visible;
+        if (visible) {
+          drawMini();
+          if (!prefersReducedMotion && !ctrl.userPaused) {
+            startPlay();
+          }
+        } else {
+          pausePlay(false);
+        }
+      };
+
+      setStep(ctrl.stepIdx, false);
+      dualWriteControllers.push(ctrl);
+    });
+
+    // Bind Jump-to-Simulator links in Section 01
+    var jumpLinks = document.querySelectorAll('[data-oi-jump-scenario]');
+    for (var j = 0; j < jumpLinks.length; j++) {
+      (function (link) {
+        link.addEventListener('click', function (e) {
+          e.preventDefault();
+          var targetIdx = Number(link.dataset.oiJumpScenario) || 0;
+          if (playback) playback.pause();
+          selectScenario(targetIdx);
+          var simSec = document.getElementById('sec-simulator');
+          if (simSec && simSec.scrollIntoView) {
+            simSec.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+          }
+        });
+      })(jumpLinks[j]);
+    }
+
+    // Observe Section 01 visibility for calm auto-play
+    if (dualSectionEl && 'IntersectionObserver' in root) {
+      var io = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            dualWriteControllers.forEach(function (c) {
+              c.onVisibility(entry.isIntersecting);
+            });
+          });
+        },
+        { threshold: 0.18 }
+      );
+      io.observe(dualSectionEl);
+    } else if (!prefersReducedMotion) {
+      dualWriteControllers.forEach(function (c) {
+        c.onVisibility(true);
+      });
+    }
+  }
+
+  /* ========================================================================
+     Section 03: HiDPI Canvas Topology Renderer
+     ======================================================================== */
   function computeLayout(width) {
     var isCompact = width < 660;
     if (!isCompact) {
@@ -2162,12 +2726,12 @@
         boxW: boxW,
         boxH: boxH,
         nodes: {
-          svcA: { x: c0, y: yTop, title: 'Service A', sub: 'Producer' },
+          svcA: { x: c0, y: yTop, title: '訂單服務', sub: 'Order Service' },
           relay: { x: c1, y: yTop, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
-          broker: { x: c2, y: yTop, title: 'Message Broker', sub: 'Queue / Topic' },
-          svcB: { x: c3, y: yTop, title: 'Service B', sub: 'Consumer' },
-          dbA: { x: c0, y: yBot, title: 'DB A', sub: 'state + outbox' },
-          dbB: { x: c3, y: yBot, title: 'DB B', sub: 'inbox + state' }
+          broker: { x: c2, y: yTop, title: 'Message Broker', sub: 'Kafka/RabbitMQ' },
+          svcB: { x: c3, y: yTop, title: '出貨服務', sub: 'Shipping Svc' },
+          dbA: { x: c0, y: yBot, title: 'Order DB', sub: 'orders + outbox' },
+          dbB: { x: c3, y: yBot, title: 'Shipping DB', sub: 'inbox+shipments' }
         }
       };
     }
@@ -2184,12 +2748,12 @@
       boxW: cBoxW,
       boxH: cBoxH,
       nodes: {
-        svcA: { x: cx, y: 48, title: 'Service A', sub: 'Producer' },
-        dbA: { x: cx, y: 136, title: 'DB A', sub: 'state + outbox' },
+        svcA: { x: cx, y: 48, title: '訂單服務', sub: 'Order Service' },
+        dbA: { x: cx, y: 136, title: 'Order DB', sub: 'orders + outbox' },
         relay: { x: cx, y: 234, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
-        broker: { x: cx, y: 326, title: 'Message Broker', sub: 'Queue / Topic' },
-        svcB: { x: cx, y: 424, title: 'Service B', sub: 'Consumer' },
-        dbB: { x: cx, y: 512, title: 'DB B', sub: 'inbox + state' }
+        broker: { x: cx, y: 326, title: 'Message Broker', sub: 'Kafka/RabbitMQ' },
+        svcB: { x: cx, y: 424, title: '出貨服務', sub: 'Shipping Svc' },
+        dbB: { x: cx, y: 512, title: 'Shipping DB', sub: 'inbox+shipments' }
       }
     };
   }
@@ -2304,7 +2868,7 @@
     var hw = layout.boxW / 2;
     var hh = layout.boxH / 2;
 
-    // Draw Local ACID Transaction Boundaries (TX A / TX B)
+    // Draw Local ACID Transaction Boundaries (Order TX / Shipping TX)
     function drawTxBoundary(nodeA, nodeB, label, active) {
       var pad = layout.isCompact ? 8 : isExpanded ? 11 : 9;
       var minX = Math.min(nodeA.x, nodeB.x) - hw - pad;
@@ -2333,13 +2897,13 @@
       ctx.fillStyle = active ? palette.accent : palette.muted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      var labelY = layout.isCompact && label.indexOf('TX A') === 0 ? minY - 10 : maxY + 11;
+      var labelY = layout.isCompact && label.indexOf('Order TX') === 0 ? minY - 10 : maxY + 11;
       ctx.fillText(label, (minX + maxX) / 2, labelY);
       ctx.restore();
     }
 
-    drawTxBoundary(n.svcA, n.dbA, 'TX A · Local ACID', !!step.txA);
-    drawTxBoundary(n.svcB, n.dbB, 'TX B · Local ACID', !!step.txB);
+    drawTxBoundary(n.svcA, n.dbA, 'Order TX · Local ACID', !!step.txA);
+    drawTxBoundary(n.svcB, n.dbB, 'Shipping TX · Local ACID', !!step.txB);
 
     // Draw Base Structural Connectors
     var baseConnections = scenario.usesRelay
@@ -2409,9 +2973,9 @@
 
       var subText = node.sub;
       if (key === 'dbA') {
-        subText = scenario.usesRelay ? 'state + outbox' : 'entity_state only';
+        subText = scenario.usesRelay ? 'orders + outbox' : 'orders only';
       } else if (key === 'dbB') {
-        subText = scenario.usesInbox ? 'inbox + state' : 'consumer_state only';
+        subText = scenario.usesInbox ? 'inbox+shipments' : 'shipments only';
       } else if (key === 'relay' && !scenario.usesRelay) {
         subText = 'UNUSED';
       }
@@ -2444,13 +3008,14 @@
       ctx.fillStyle = isFault ? palette.danger : palette.ink;
       ctx.fillText(node.title, node.x, node.y - 8);
 
-      ctx.font = '500 10.5px "JetBrains Mono", monospace';
+      var subSize = layout.boxW < 120 ? '9.5px' : '10.2px';
+      ctx.font = '500 ' + subSize + ' "JetBrains Mono", monospace';
       ctx.fillStyle = isFault ? palette.danger : isActive ? palette.accent : palette.muted;
       ctx.fillText(subText, node.x, node.y + 9);
       ctx.restore();
     });
 
-    // Draw Animated Glowing Packet Orb along active edge (no duplicate pill)
+    // Draw Animated Glowing Packet Orb along active edge
     if (step.packet) {
       var pCurve = getEdgeCurve(layout, step.packet.from, step.packet.to);
       var t = prefersReducedMotion ? 0.78 : packetProgress;
@@ -2655,28 +3220,39 @@
     }
   });
 
+  function redrawAllCanvases() {
+    drawCanvas();
+    dualWriteControllers.forEach(function (c) {
+      if (c.redraw) c.redraw();
+    });
+  }
+
   // Theme & Viewport Resize Listeners
   root.addEventListener('ka:themechange', function () {
-    drawCanvas();
+    redrawAllCanvases();
   });
 
   var resizeTimer = null;
   if ('ResizeObserver' in root && canvas.parentElement) {
     var ro = new ResizeObserver(function () {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(drawCanvas, 40);
+      resizeTimer = setTimeout(redrawAllCanvases, 40);
     });
     ro.observe(canvas.parentElement);
+    var dwWrapA = document.getElementById('oi-dw-canvas-a');
+    if (dwWrapA && dwWrapA.parentElement) {
+      ro.observe(dwWrapA.parentElement);
+    }
   } else {
     root.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(drawCanvas, 60);
+      resizeTimer = setTimeout(redrawAllCanvases, 60);
     });
   }
 
   // Initial render
+  initDualWriteMiniStages();
   syncScenarioControls();
   syncInspectorView();
   playback.goTo(0, 'init');
 })(window);
-

@@ -41,7 +41,7 @@ window.DESIGN_PATTERNS = [
     difficulty: '分散式實務核心',
     readTime: '約 10 分鐘互動圖解',
     summary:
-      '從跨獨立資源邊界的結構本質出發，圖解如何以單一資料庫的本地 ACID 交易化解「寫入 DB 與發布 Broker」之間的非原子雙寫難題，並於消費端結合 Inbox 去重達成等價一次處理（Effectively-Once）。',
+      '以「電商下單 → 倉儲出貨」為主線圖解雙寫難題，透過寫入順序 A/B 動畫演示為何會發生漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以本地 ACID 交易達成不漏發、不重複出貨的最終一致性。',
     path: 'patterns/outbox-inbox/index.html',
     tags: [
       'Outbox',
@@ -54,11 +54,11 @@ window.DESIGN_PATTERNS = [
       'DLQ'
     ],
     highlights: [
-      '領域無關的第一性原理拆解：雙寫順序裂縫、交易內 publish 迷思與消費端對稱雙寫',
-      '6 情境端到端故障注入模擬器（支援 Polling / CDC 切換與 4 區即時 DB／Broker 狀態快照）',
+      '寫入順序 A/B 雙動畫對照：直覺看懂「付錢沒出貨」與「沒成交卻出貨」的非原子視窗裂縫',
+      '6 情境端到端故障注入模擬器（支援 Polling / CDC 切換、專注全寬模式與 4 區 DB／Broker 即時快照）',
       'Polling Publisher vs Transaction Log Tailing (CDC) 七維度架構比較表',
       'PostgreSQL Schema、SKIP LOCKED 短交易租約、複合主鍵 Inbox 與 6 大工程陷阱防護'
     ],
-    updatedAt: '2026-12-07'
+    updatedAt: '2026-12-08'
   }
 ];
