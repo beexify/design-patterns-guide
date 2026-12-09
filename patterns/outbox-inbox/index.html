@@ -298,7 +298,7 @@
             <span class="ka-eyebrow">03 / Interactive Simulator</span>
             <h2 id="heading-simulator">端到端故障注入模擬器</h2>
             <p>
-              切換下方 6 種架構與故障注入情境，觀察 <code>ORD-101</code> 的付款通知如何在<strong>訂單服務</strong>、<code>Order DB</code>、<code>Outbox Relay</code>、<code>Message Broker</code> 與<strong>出貨服務 / Shipping DB</strong> 之間流動，並即時比對 4 個持久化層的狀態快照與最終出貨結果。
+              切換下方 6 種架構與故障注入情境，觀察 <code>ORD-101</code> 的付款通知如何在<strong>訂單服務</strong>、<code>Order DB</code>、<code>Outbox Relay</code>、<code>Message Broker</code> 與<strong>出貨服務 / Shipping DB</strong> 之間流動，並直接於各持久化節點上即時觀察資料表與佇列狀態（可自由切換收合詳情）。
             </p>
           </div>
 
@@ -341,105 +341,114 @@
               <div id="oi-playback"></div>
             </div>
 
-            <!-- Band 3: Stage + 4-Panel State + Inspector -->
+            <!-- Band 3: Topology Stage (Embedded Table Drawers) + Inspector -->
             <div class="ka-stage oi-stage">
               <div class="oi-stage-primary">
                 <div class="oi-stage-bar">
-                  <div class="ka-legend oi-legend" aria-label="畫布色彩圖例">
+                  <div class="ka-legend oi-legend" aria-label="拓撲色彩圖例">
                     <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-accent)"></span>本地 ACID / 流動</span>
                     <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-ok)"></span>提交 / 去重 / 一致</span>
                     <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-warn)"></span>故障重試 / 重送</span>
                     <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-danger)"></span>非原子裂縫 / 分歧</span>
                   </div>
-                  <span class="ka-tag oi-verdict-badge" id="oi-verdict-badge">初始狀態（準備演練）</span>
+                  <div class="oi-stage-bar__actions">
+                    <button type="button" class="ka-btn ka-btn--sm oi-state-toggle" id="oi-state-toggle" aria-pressed="true" title="切換資料表與佇列狀態詳情顯示（專注模式快捷鍵 S）">隱藏表狀態</button>
+                    <span class="ka-tag oi-verdict-badge" id="oi-verdict-badge">初始狀態（準備演練）</span>
+                  </div>
                 </div>
 
-                <div class="ka-canvas-wrap">
-                  <canvas id="oi-stage-canvas" aria-label="Transactional Outbox 與 Inbox 訂單到出貨端到端互動拓撲畫布"></canvas>
-                </div>
+                <div class="oi-topo-stage" id="oi-topo-stage" role="region" aria-label="Transactional Outbox 與 Inbox 訂單到出貨端到端互動拓撲與即時資料狀態">
+                  <svg class="oi-topo-svg" id="oi-topo-svg" aria-hidden="true"></svg>
+                  <div class="oi-topo-edge-labels" id="oi-topo-edge-labels" aria-hidden="true"></div>
 
-                <div class="oi-state-grid" aria-label="四區持久化狀態即時快照">
-                  <div class="oi-state-card" id="oi-card-entity">
-                    <div class="oi-state-card__head">
-                      <span class="oi-state-card__title">Order DB · orders</span>
-                      <span class="oi-state-card__pill" id="oi-pill-entity">IDLE</span>
-                    </div>
-                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--entity">
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">order_id</span>
-                        <span class="oi-kv-val" id="oi-val-order-id">ORD-101</span>
+                  <div class="oi-topo-grid" id="oi-topo-grid">
+                    <!-- Col 0: Order Service + Order DB inside Local ACID Boundary -->
+                    <div class="oi-tx-group oi-tx-group--order" id="oi-tx-order">
+                      <div class="oi-node oi-node--service" id="oi-node-svcA" data-node="svcA">
+                        <div class="oi-node__head">
+                          <div class="oi-node__title">訂單服務</div>
+                          <div class="oi-node__sub">Order Service</div>
+                        </div>
                       </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">order_status</span>
-                        <span class="oi-kv-val" id="oi-val-order-status">PENDING</span>
-                      </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">tx_state</span>
-                        <span class="oi-kv-val" id="oi-val-order-tx">IDLE</span>
-                      </div>
-                    </div>
-                  </div>
 
-                  <div class="oi-state-card" id="oi-card-outbox">
-                    <div class="oi-state-card__head">
-                      <span class="oi-state-card__title">Order DB · outbox_messages</span>
-                      <span class="oi-state-card__pill" id="oi-pill-outbox">—</span>
-                    </div>
-                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--outbox">
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">event_id</span>
-                        <span class="oi-kv-val" id="oi-val-outbox-id">—</span>
+                      <div class="oi-node oi-node--persist" id="oi-node-dbA" data-node="dbA" data-persist-toggle role="button" tabindex="0" aria-expanded="true" title="點擊切換表狀態詳情">
+                        <div class="oi-node__head">
+                          <div class="oi-node__title">Order DB</div>
+                          <div class="oi-node__sub" id="oi-sub-dbA">orders + outbox</div>
+                          <span class="oi-node__compact-pill" id="oi-compact-dbA">PENDING</span>
+                        </div>
+                        <div class="oi-node__drawer" id="oi-drawer-dbA">
+                          <div class="oi-table-row" id="oi-row-orders">
+                            <span class="oi-table-row__name">orders</span>
+                            <span class="oi-table-row__val" id="oi-val-orders">PENDING</span>
+                          </div>
+                          <div class="oi-table-row" id="oi-row-outbox">
+                            <span class="oi-table-row__name">outbox</span>
+                            <span class="oi-table-row__val" id="oi-val-outbox">—</span>
+                          </div>
+                        </div>
                       </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">status</span>
-                        <span class="oi-kv-val" id="oi-val-outbox-status">—</span>
-                      </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">relay_mode</span>
-                        <span class="oi-kv-val" id="oi-val-outbox-relay">NONE</span>
-                      </div>
-                    </div>
-                  </div>
 
-                  <div class="oi-state-card" id="oi-card-broker">
-                    <div class="oi-state-card__head">
-                      <span class="oi-state-card__title">Message Broker</span>
-                      <span class="oi-state-card__pill" id="oi-pill-broker">EMPTY</span>
+                      <div class="oi-tx-group__label">Order TX · Local ACID</div>
                     </div>
-                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--broker">
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">event</span>
-                        <span class="oi-kv-val" id="oi-val-broker-msg">—</span>
-                      </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">delivery</span>
-                        <span class="oi-kv-val" id="oi-val-broker-state">IDLE</span>
-                      </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">ack_status</span>
-                        <span class="oi-kv-val" id="oi-val-broker-ack">—</span>
-                      </div>
-                    </div>
-                  </div>
 
-                  <div class="oi-state-card" id="oi-card-inbox">
-                    <div class="oi-state-card__head">
-                      <span class="oi-state-card__title">Shipping DB · inbox &amp; shipments</span>
-                      <span class="oi-state-card__pill" id="oi-pill-inbox">IDLE</span>
+                    <!-- Col 1: Outbox Relay (Row 2 intentionally empty for diagonal corridor) -->
+                    <div class="oi-topo-col oi-topo-col--relay">
+                      <div class="oi-node oi-node--service" id="oi-node-relay" data-node="relay">
+                        <div class="oi-node__head">
+                          <div class="oi-node__title">Outbox Relay</div>
+                          <div class="oi-node__sub" id="oi-sub-relay">Polling</div>
+                        </div>
+                      </div>
                     </div>
-                    <div class="oi-state-card__body oi-kv-grid oi-kv-grid--inbox">
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">inbox_seen</span>
-                        <span class="oi-kv-val" id="oi-val-inbox-seen">NO</span>
+
+                    <!-- Col 2: Message Broker + Tethered Queue Tray below ACK corridor -->
+                    <div class="oi-topo-col oi-topo-col--broker">
+                      <div class="oi-node oi-node--persist" id="oi-node-broker" data-node="broker" data-persist-toggle role="button" tabindex="0" aria-expanded="true" title="點擊切換佇列狀態詳情">
+                        <div class="oi-node__head">
+                          <div class="oi-node__title">Message Broker</div>
+                          <div class="oi-node__sub">Kafka / RabbitMQ</div>
+                          <span class="oi-node__compact-pill" id="oi-compact-broker">EMPTY</span>
+                        </div>
                       </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">shipment</span>
-                        <span class="oi-kv-val" id="oi-val-shipment">NONE</span>
+
+                      <div class="oi-broker-tray" id="oi-broker-tray" data-persist-toggle title="點擊切換佇列狀態詳情">
+                        <div class="oi-broker-tray__head">
+                          <span class="oi-broker-tray__title">Broker 佇列</span>
+                          <span class="oi-broker-tray__pill" id="oi-val-broker-pill">EMPTY</span>
+                        </div>
+                        <div class="oi-broker-tray__msg" id="oi-val-broker-msg">佇列空</div>
                       </div>
-                      <div class="oi-kv-cell">
-                        <span class="oi-kv-key">ship_count</span>
-                        <span class="oi-kv-val" id="oi-val-ship-count">0</span>
+                    </div>
+
+                    <!-- Col 3: Shipping Service + Shipping DB inside Local ACID Boundary -->
+                    <div class="oi-tx-group oi-tx-group--shipping" id="oi-tx-shipping">
+                      <div class="oi-node oi-node--service" id="oi-node-svcB" data-node="svcB">
+                        <div class="oi-node__head">
+                          <div class="oi-node__title">出貨服務</div>
+                          <div class="oi-node__sub">Shipping Svc</div>
+                        </div>
                       </div>
+
+                      <div class="oi-node oi-node--persist" id="oi-node-dbB" data-node="dbB" data-persist-toggle role="button" tabindex="0" aria-expanded="true" title="點擊切換表狀態詳情">
+                        <div class="oi-node__head">
+                          <div class="oi-node__title">Shipping DB</div>
+                          <div class="oi-node__sub" id="oi-sub-dbB">inbox + shipments</div>
+                          <span class="oi-node__compact-pill" id="oi-compact-dbB">×0</span>
+                        </div>
+                        <div class="oi-node__drawer" id="oi-drawer-dbB">
+                          <div class="oi-table-row" id="oi-row-inbox">
+                            <span class="oi-table-row__name">inbox</span>
+                            <span class="oi-table-row__val" id="oi-val-inbox">—</span>
+                          </div>
+                          <div class="oi-table-row" id="oi-row-shipments">
+                            <span class="oi-table-row__name">shipments</span>
+                            <span class="oi-table-row__val" id="oi-val-shipments">— (×0)</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="oi-tx-group__label">Shipping TX · Local ACID</div>
                     </div>
                   </div>
                 </div>

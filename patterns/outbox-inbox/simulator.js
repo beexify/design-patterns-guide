@@ -11,7 +11,11 @@
 
   var simCardEl = document.getElementById('oi-sim-card');
   var backdropEl = document.getElementById('oi-sim-backdrop');
-  var canvas = document.getElementById('oi-stage-canvas');
+  var topoStageEl = document.getElementById('oi-topo-stage');
+  var topoSvgEl = document.getElementById('oi-topo-svg');
+  var topoLabelsEl = document.getElementById('oi-topo-edge-labels');
+  var topoGridEl = document.getElementById('oi-topo-grid');
+  var stateToggleBtnEl = document.getElementById('oi-state-toggle');
   var playbackHost = document.getElementById('oi-playback');
   var scenarioSelectEl = document.getElementById('oi-scenario-select');
   var scenarioPrevEl = document.getElementById('oi-scenario-prev');
@@ -37,32 +41,38 @@
   var logCountEl = document.getElementById('oi-log-count');
   var logEl = document.getElementById('oi-log');
 
-  if (!canvas || !playbackHost) return;
+  if (!topoStageEl || !topoSvgEl || !playbackHost) return;
 
-  var stateEls = {
-    cardEntity: document.getElementById('oi-card-entity'),
-    pillEntity: document.getElementById('oi-pill-entity'),
-    valOrderId: document.getElementById('oi-val-order-id'),
-    valOrderStatus: document.getElementById('oi-val-order-status'),
-    valOrderTx: document.getElementById('oi-val-order-tx'),
+  var nodeEls = {
+    svcA: document.getElementById('oi-node-svcA'),
+    dbA: document.getElementById('oi-node-dbA'),
+    relay: document.getElementById('oi-node-relay'),
+    broker: document.getElementById('oi-node-broker'),
+    svcB: document.getElementById('oi-node-svcB'),
+    dbB: document.getElementById('oi-node-dbB')
+  };
 
-    cardOutbox: document.getElementById('oi-card-outbox'),
-    pillOutbox: document.getElementById('oi-pill-outbox'),
-    valOutboxId: document.getElementById('oi-val-outbox-id'),
-    valOutboxStatus: document.getElementById('oi-val-outbox-status'),
-    valOutboxRelay: document.getElementById('oi-val-outbox-relay'),
+  var txOrderEl = document.getElementById('oi-tx-order');
+  var txShippingEl = document.getElementById('oi-tx-shipping');
+  var brokerTrayEl = document.getElementById('oi-broker-tray');
 
-    cardBroker: document.getElementById('oi-card-broker'),
-    pillBroker: document.getElementById('oi-pill-broker'),
+  var persistEls = {
+    subDbA: document.getElementById('oi-sub-dbA'),
+    subRelay: document.getElementById('oi-sub-relay'),
+    subDbB: document.getElementById('oi-sub-dbB'),
+    compactDbA: document.getElementById('oi-compact-dbA'),
+    compactBroker: document.getElementById('oi-compact-broker'),
+    compactDbB: document.getElementById('oi-compact-dbB'),
+    rowOrders: document.getElementById('oi-row-orders'),
+    valOrders: document.getElementById('oi-val-orders'),
+    rowOutbox: document.getElementById('oi-row-outbox'),
+    valOutbox: document.getElementById('oi-val-outbox'),
+    valBrokerPill: document.getElementById('oi-val-broker-pill'),
     valBrokerMsg: document.getElementById('oi-val-broker-msg'),
-    valBrokerState: document.getElementById('oi-val-broker-state'),
-    valBrokerAck: document.getElementById('oi-val-broker-ack'),
-
-    cardInbox: document.getElementById('oi-card-inbox'),
-    pillInbox: document.getElementById('oi-pill-inbox'),
-    valInboxSeen: document.getElementById('oi-val-inbox-seen'),
-    valShipment: document.getElementById('oi-val-shipment'),
-    valShipCount: document.getElementById('oi-val-ship-count')
+    rowInbox: document.getElementById('oi-row-inbox'),
+    valInbox: document.getElementById('oi-val-inbox'),
+    rowShipments: document.getElementById('oi-row-shipments'),
+    valShipments: document.getElementById('oi-val-shipments')
   };
 
   function makeState(overrides) {
@@ -1849,10 +1859,14 @@
   var relayMode = 'polling';
   var activeInspectorTab = 'narrative';
   var isExpanded = false;
+  var showStateDetails = true;
   var playback = null;
 
   var animRafId = null;
   var packetProgress = 1;
+  var currentPacketCurve = null;
+  var packetHaloEl = null;
+  var packetCoreEl = null;
   var prefersReducedMotion =
     root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -1860,65 +1874,246 @@
     return typeof v === 'function' ? v(relayMode) : v;
   }
 
-  function applyCardState(cardEl, pillEl, statusCls, pillText) {
-    if (!cardEl || !pillEl) return;
-    cardEl.classList.remove('is-changed', 'is-ok', 'is-warn', 'is-danger');
-    pillEl.classList.remove('is-changed', 'is-ok', 'is-warn', 'is-danger');
-    if (statusCls) {
-      cardEl.classList.add(statusCls);
-      pillEl.classList.add(statusCls);
-    }
-    pillEl.textContent = pillText;
+  function cardToneToKey(cls) {
+    if (cls === 'is-danger') return 'danger';
+    if (cls === 'is-warn') return 'warn';
+    if (cls === 'is-ok') return 'ok';
+    if (cls === 'is-changed') return 'accent';
+    return '';
   }
 
-  function applyValueTone(el, valText, warnPending) {
+  function applyToneClass(el, tone) {
     if (!el) return;
-    el.classList.remove('is-danger', 'is-ok', 'is-warn');
-    if (/2 \(|2 張|ROLLED_BACK|LOST|幽靈|漏出貨|錯誤/.test(valText)) {
-      el.classList.add('is-danger');
-    } else if (/blocked|CONSISTENT|COMMITTED|PUBLISHED|ACKED|CLEARED|^PAID$|^SHP-101$/.test(valText)) {
-      el.classList.add('is-ok');
-    } else if ((warnPending && /PENDING/.test(valText)) || /REDELIVER|IN_FLIGHT/.test(valText)) {
-      el.classList.add('is-warn');
+    el.classList.remove('is-accent', 'is-ok', 'is-warn', 'is-danger', 'is-muted');
+    if (tone) {
+      el.classList.add('is-' + tone);
     }
   }
 
-  function renderStateCards(scenario, step) {
+  function deriveCompactStageState(scenario, step) {
     var st = step.state;
-    applyCardState(stateEls.cardEntity, stateEls.pillEntity, st.entityCard, st.entityPill);
-    stateEls.valOrderId.textContent = st.orderId;
-    stateEls.valOrderStatus.textContent = st.orderStatus;
-    stateEls.valOrderTx.textContent = st.orderTx;
-    applyValueTone(
-      stateEls.valOrderStatus,
-      st.orderTx === 'ROLLED_BACK' ? 'ROLLED_BACK' : st.orderStatus,
-      false
-    );
-    applyValueTone(stateEls.valOrderTx, st.orderTx, false);
 
-    applyCardState(stateEls.cardOutbox, stateEls.pillOutbox, st.outboxCard, st.outboxPill);
-    stateEls.valOutboxId.textContent = st.outboxId;
-    stateEls.valOutboxStatus.textContent = st.outboxStatus;
-    var relayDisplay = !scenario.usesRelay
-      ? 'DISABLED'
-      : relayMode === 'cdc'
-      ? 'CDC (' + st.outboxRelay + ')'
-      : 'POLL (' + st.outboxRelay + ')';
-    stateEls.valOutboxRelay.textContent = relayDisplay;
-    applyValueTone(stateEls.valOutboxStatus, st.outboxStatus, true);
+    // 1. Order DB -> orders
+    var ordersText = st.orderTx === 'ROLLED_BACK' ? 'ROLLBACK' : st.orderStatus;
+    var ordersTone = cardToneToKey(st.entityCard);
 
-    applyCardState(stateEls.cardBroker, stateEls.pillBroker, st.brokerCard, st.brokerPill);
-    stateEls.valBrokerMsg.textContent = st.brokerMsg;
-    stateEls.valBrokerState.textContent = st.brokerState;
-    stateEls.valBrokerAck.textContent = st.brokerAck;
-    applyValueTone(stateEls.valBrokerAck, st.brokerAck, true);
+    // 2. Order DB -> outbox
+    var outboxText = '—';
+    var outboxTone = cardToneToKey(st.outboxCard);
+    if (!scenario.usesRelay) {
+      outboxText = '未使用';
+      outboxTone = 'muted';
+    } else if (st.outboxId !== '—') {
+      if (st.outboxPill === 'STILL PENDING') {
+        outboxText = 'evt-001 · STILL PENDING';
+      } else if (st.outboxPill === 'READING' || st.outboxPill === 'RE-READING') {
+        outboxText = 'evt-001 · ' + st.outboxPill;
+      } else {
+        outboxText = 'evt-001 · ' + st.outboxStatus;
+      }
+    }
 
-    applyCardState(stateEls.cardInbox, stateEls.pillInbox, st.inboxCard, st.inboxPill);
-    stateEls.valInboxSeen.textContent = st.inboxSeen;
-    stateEls.valShipment.textContent = st.shipment;
-    stateEls.valShipCount.textContent = st.shipCount;
-    applyValueTone(stateEls.valShipment, st.shipment, false);
-    applyValueTone(stateEls.valShipCount, st.shipCount, false);
+    // 2a compact pill for Order DB
+    var dbACompact;
+    if (st.orderTx === 'ROLLED_BACK') {
+      dbACompact = { text: 'ROLLBACK', tone: 'danger' };
+    } else if (st.outboxCard === 'is-warn') {
+      dbACompact = { text: 'PAID · 待補發', tone: 'warn' };
+    } else if (st.outboxStatus === 'PUBLISHED') {
+      dbACompact = { text: 'PAID · 已發', tone: 'ok' };
+    } else if (st.outboxStatus === 'PENDING') {
+      dbACompact = { text: 'PAID · 待發', tone: 'accent' };
+    } else if (st.orderStatus === 'PAID') {
+      dbACompact = { text: 'PAID', tone: 'ok' };
+    } else if (st.orderTx === 'IN_PROGRESS') {
+      dbACompact = { text: 'WRITING', tone: 'accent' };
+    } else {
+      dbACompact = { text: 'PENDING', tone: '' };
+    }
+
+    // 3. Message Broker -> queue snapshot
+    var brokerTone = cardToneToKey(st.brokerCard);
+    var brokerMsgText = st.brokerMsg;
+    if (st.brokerPill === 'LOST' || st.brokerPill === 'MISSED') {
+      brokerMsgText = '未送達（遺失）';
+    } else if (st.brokerMsg === '—' && st.brokerAck === 'ACKED') {
+      brokerMsgText = '已清空（ACK）';
+    } else if (st.brokerMsg === '—') {
+      brokerMsgText = '佇列空';
+    } else if (st.brokerState === 'REDELIVERY_QUEUED') {
+      brokerMsgText = st.brokerMsg + ' · 待重送';
+    } else if (st.brokerState === 'DUPLICATE_IN_QUEUE') {
+      brokerMsgText = st.brokerMsg + ' · 重複進隊';
+    } else if (st.brokerState === 'UNACKED') {
+      brokerMsgText = st.brokerMsg + ' · 待 ACK';
+    }
+
+    // 4. Shipping DB -> inbox
+    var inboxText = '—';
+    var inboxTone = '';
+    if (!scenario.usesRelay && !scenario.usesInbox) {
+      inboxText = '未使用';
+      inboxTone = 'muted';
+    } else if (st.inboxSeen === 'DISABLED') {
+      inboxText = 'DISABLED';
+      inboxTone = st.inboxCard === 'is-danger' ? 'danger' : 'warn';
+    } else if (/blocked/.test(st.inboxSeen)) {
+      inboxText = '🛡️ 攔截 #2';
+      inboxTone = 'ok';
+    } else if (/^YES/.test(st.inboxSeen)) {
+      inboxText = '已記 evt-001';
+      inboxTone = 'ok';
+    }
+
+    // 5. Shipping DB -> shipments
+    var shipmentsText = '— (×0)';
+    var shipmentsTone = '';
+    if (/漏出貨/.test(st.shipment)) {
+      shipmentsText = '漏出貨 (×0)';
+      shipmentsTone = 'danger';
+    } else if (/幽靈/.test(st.shipment)) {
+      shipmentsText = 'SHP-101 幽靈 (×1)';
+      shipmentsTone = 'danger';
+    } else if (/2 張/.test(st.shipment) || /2 \(/.test(st.shipCount)) {
+      shipmentsText = '2 張出貨單! (×2)';
+      shipmentsTone = 'danger';
+    } else if (st.shipment === 'SHP-101') {
+      shipmentsText = 'SHP-101 (×1)';
+      shipmentsTone = 'ok';
+    }
+
+    // 2a compact pill for Shipping DB
+    var dbBCompact;
+    if (/漏出貨/.test(st.shipment)) {
+      dbBCompact = { text: '漏出貨 · ×0', tone: 'danger' };
+    } else if (/幽靈/.test(st.shipment)) {
+      dbBCompact = { text: '幽靈 · ×1', tone: 'danger' };
+    } else if (/2 張/.test(st.shipment) || /2 \(/.test(st.shipCount)) {
+      dbBCompact = { text: '重複 · ×2!', tone: 'danger' };
+    } else if (/blocked/.test(st.inboxSeen)) {
+      dbBCompact = { text: '🛡️ 去重 · ×1', tone: 'ok' };
+    } else if (st.shipment === 'SHP-101') {
+      dbBCompact = { text: 'SHP-101 · ×1', tone: 'ok' };
+    } else if (st.inboxSeen === 'DISABLED') {
+      dbBCompact = { text: '無 Inbox · ×0', tone: 'warn' };
+    } else {
+      dbBCompact = { text: '×0', tone: '' };
+    }
+
+    return {
+      orders: { text: ordersText, tone: ordersTone },
+      outbox: { text: outboxText, tone: outboxTone },
+      dbACompact: dbACompact,
+      broker: {
+        pill: st.brokerPill,
+        msg: brokerMsgText,
+        tone: brokerTone,
+        compact: { text: st.brokerPill, tone: brokerTone }
+      },
+      inbox: { text: inboxText, tone: inboxTone },
+      shipments: { text: shipmentsText, tone: shipmentsTone },
+      dbBCompact: dbBCompact
+    };
+  }
+
+  function renderTopologyNodes(scenario, step) {
+    var keys = ['svcA', 'dbA', 'relay', 'broker', 'svcB', 'dbB'];
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var el = nodeEls[k];
+      if (!el) continue;
+      var isDisabled = k === 'relay' && !scenario.usesRelay;
+      var isFault = step.faultNode === k;
+      var isActive = Array.isArray(step.activeNodes) && step.activeNodes.indexOf(k) !== -1;
+      el.classList.toggle('is-disabled', isDisabled);
+      el.classList.toggle('is-fault', isFault);
+      el.classList.toggle('is-active', !isFault && isActive);
+    }
+
+    if (txOrderEl) {
+      txOrderEl.classList.toggle('is-tx-active', !!step.txA);
+    }
+    if (txShippingEl) {
+      txShippingEl.classList.toggle('is-tx-active', !!step.txB);
+    }
+
+    if (persistEls.subDbA) {
+      persistEls.subDbA.textContent = scenario.usesRelay ? 'orders + outbox' : 'orders only';
+    }
+    if (persistEls.subRelay) {
+      persistEls.subRelay.textContent = !scenario.usesRelay
+        ? 'UNUSED'
+        : relayMode === 'cdc'
+        ? 'CDC (WAL)'
+        : 'Polling';
+    }
+    if (persistEls.subDbB) {
+      persistEls.subDbB.textContent = scenario.usesInbox ? 'inbox + shipments' : 'shipments only';
+    }
+
+    var derived = deriveCompactStageState(scenario, step);
+
+    if (persistEls.valOrders) {
+      persistEls.valOrders.textContent = derived.orders.text;
+      applyToneClass(persistEls.rowOrders, derived.orders.tone);
+    }
+    if (persistEls.valOutbox) {
+      persistEls.valOutbox.textContent = derived.outbox.text;
+      applyToneClass(persistEls.rowOutbox, derived.outbox.tone);
+    }
+    if (persistEls.compactDbA) {
+      persistEls.compactDbA.textContent = derived.dbACompact.text;
+      applyToneClass(persistEls.compactDbA, derived.dbACompact.tone);
+    }
+
+    if (brokerTrayEl) {
+      applyToneClass(brokerTrayEl, derived.broker.tone);
+    }
+    if (persistEls.valBrokerPill) {
+      persistEls.valBrokerPill.textContent = derived.broker.pill;
+      applyToneClass(persistEls.valBrokerPill, derived.broker.tone);
+    }
+    if (persistEls.valBrokerMsg) {
+      persistEls.valBrokerMsg.textContent = derived.broker.msg;
+    }
+    if (persistEls.compactBroker) {
+      persistEls.compactBroker.textContent = derived.broker.compact.text;
+      applyToneClass(persistEls.compactBroker, derived.broker.compact.tone);
+    }
+
+    if (persistEls.valInbox) {
+      persistEls.valInbox.textContent = derived.inbox.text;
+      applyToneClass(persistEls.rowInbox, derived.inbox.tone);
+    }
+    if (persistEls.valShipments) {
+      persistEls.valShipments.textContent = derived.shipments.text;
+      applyToneClass(persistEls.rowShipments, derived.shipments.tone);
+    }
+    if (persistEls.compactDbB) {
+      persistEls.compactDbB.textContent = derived.dbBCompact.text;
+      applyToneClass(persistEls.compactDbB, derived.dbBCompact.tone);
+    }
+
+    return derived;
+  }
+
+  function setShowStateDetails(nextState) {
+    showStateDetails = !!nextState;
+    if (topoStageEl) {
+      topoStageEl.classList.toggle('is-state-compact', !showStateDetails);
+    }
+    if (stateToggleBtnEl) {
+      stateToggleBtnEl.setAttribute('aria-pressed', showStateDetails ? 'true' : 'false');
+      stateToggleBtnEl.textContent = showStateDetails ? '隱藏表狀態' : '顯示表狀態';
+    }
+    ['dbA', 'broker', 'dbB'].forEach(function (k) {
+      if (nodeEls[k]) {
+        nodeEls[k].setAttribute('aria-expanded', showStateDetails ? 'true' : 'false');
+      }
+    });
+    root.requestAnimationFrame(function () {
+      renderTopologyEdges();
+    });
   }
 
   function renderVerdict(step) {
@@ -1974,7 +2169,7 @@
 
     syncInspectorView();
     root.requestAnimationFrame(function () {
-      drawCanvas();
+      renderTopologyEdges();
       if (isExpanded && logEl) {
         logEl.scrollTop = logEl.scrollHeight;
       }
@@ -2701,211 +2896,247 @@
   }
 
   /* ========================================================================
-     Section 03: HiDPI Canvas Topology Renderer
+     Section 03: SVG Topology Edge & Packet Renderer (Anchored to Live DOM Nodes)
      ======================================================================== */
-  function computeLayout(width) {
-    var isCompact = width < 660;
-    if (!isCompact) {
-      var logicalHeight = isExpanded ? 286 : 224;
-      var padX = 24;
-      var maxBoxW = isExpanded ? 142 : 128;
-      var boxW = Math.min(maxBoxW, Math.max(106, (width - padX * 2 - 170) / 4));
-      var boxH = isExpanded ? 52 : 44;
-      var span = width - padX * 2 - boxW;
-      var c0 = padX + boxW / 2;
-      var c1 = c0 + span / 3;
-      var c2 = c0 + (span * 2) / 3;
-      var c3 = c0 + span;
-      var yTop = isExpanded ? 82 : 64;
-      var yBot = isExpanded ? 214 : 166;
+  var SVG_NS = 'http://www.w3.org/2000/svg';
 
+  function createSvgEl(tag, attrs) {
+    var el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        el.setAttribute(k, String(attrs[k]));
+      });
+    }
+    return el;
+  }
+
+  function getDomEdgeCurve(rects, isMobile, stageW, fromKey, toKey) {
+    var a = rects[fromKey];
+    var b = rects[toKey];
+    if (!a || !b) return null;
+
+    var hasBrokerTray = showStateDetails && rects.brokerTray && rects.brokerTray.h > 0;
+
+    if (!isMobile) {
+      if (fromKey === 'svcA' && toKey === 'dbA') {
+        return {
+          p0: { x: a.cx, y: a.bottom },
+          cp: { x: a.cx, y: (a.bottom + b.top) / 2 },
+          p1: { x: b.cx, y: b.top },
+          labelPos: { x: a.cx, y: (a.bottom + b.top) / 2 }
+        };
+      }
+      if (fromKey === 'dbA' && toKey === 'svcA') {
+        return {
+          p0: { x: a.cx, y: a.top },
+          cp: { x: a.cx, y: (a.top + b.bottom) / 2 },
+          p1: { x: b.cx, y: b.bottom },
+          labelPos: { x: a.cx, y: (a.top + b.bottom) / 2 }
+        };
+      }
+      if (fromKey === 'svcB' && toKey === 'dbB') {
+        return {
+          p0: { x: a.cx, y: a.bottom },
+          cp: { x: a.cx, y: (a.bottom + b.top) / 2 },
+          p1: { x: b.cx, y: b.top },
+          labelPos: { x: a.cx, y: (a.bottom + b.top) / 2 }
+        };
+      }
+      if (fromKey === 'dbA' && toKey === 'relay') {
+        var startY = a.top + Math.min(24, a.h * 0.44);
+        var d0 = { x: a.right, y: startY };
+        var d1 = { x: b.cx, y: b.bottom };
+        var dcp = { x: b.cx, y: startY };
+        var dmid = quadPoint(d0, dcp, d1, 0.52);
+        return {
+          p0: d0,
+          cp: dcp,
+          p1: d1,
+          labelPos: { x: dmid.x, y: dmid.y + 2 }
+        };
+      }
+      if (fromKey === 'relay' && toKey === 'dbA') {
+        var rStartY = b.top + Math.min(24, b.h * 0.44);
+        var r0 = { x: a.cx, y: a.bottom };
+        var r1 = { x: b.right, y: rStartY };
+        var rcp = { x: a.cx, y: rStartY };
+        var rmid = quadPoint(r0, rcp, r1, 0.48);
+        return {
+          p0: r0,
+          cp: rcp,
+          p1: r1,
+          labelPos: { x: rmid.x, y: rmid.y + 2 }
+        };
+      }
+      if (fromKey === 'svcA' && toKey === 'broker') {
+        var s0 = { x: a.cx, y: a.top };
+        var s1 = { x: b.cx, y: b.top };
+        var scpY = Math.max(4, a.top - (isExpanded ? 52 : 46));
+        var scp = { x: (s0.x + s1.x) / 2, y: scpY };
+        return {
+          p0: s0,
+          cp: scp,
+          p1: s1,
+          labelPos: { x: scp.x, y: Math.max(14, a.top - (isExpanded ? 34 : 30)) }
+        };
+      }
+      if (fromKey === 'svcB' && toKey === 'broker') {
+        var k0 = { x: a.left, y: a.bottom - 10 };
+        var k1 = { x: b.right, y: b.bottom - 10 };
+        var baseBottom = Math.max(a.bottom, b.bottom);
+        var kcp = { x: (k0.x + k1.x) / 2, y: baseBottom + (isExpanded ? 42 : 34) };
+        return {
+          p0: k0,
+          cp: kcp,
+          p1: k1,
+          labelPos: { x: kcp.x, y: baseBottom + (isExpanded ? 20 : 16) }
+        };
+      }
+
+      var h0 = { x: a.right, y: a.cy };
+      var h1 = { x: b.left, y: b.cy };
       return {
-        isCompact: false,
-        width: width,
-        logicalHeight: logicalHeight,
-        boxW: boxW,
-        boxH: boxH,
-        nodes: {
-          svcA: { x: c0, y: yTop, title: '訂單服務', sub: 'Order Service' },
-          relay: { x: c1, y: yTop, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
-          broker: { x: c2, y: yTop, title: 'Message Broker', sub: 'Kafka/RabbitMQ' },
-          svcB: { x: c3, y: yTop, title: '出貨服務', sub: 'Shipping Svc' },
-          dbA: { x: c0, y: yBot, title: 'Order DB', sub: 'orders + outbox' },
-          dbB: { x: c3, y: yBot, title: 'Shipping DB', sub: 'inbox+shipments' }
-        }
+        p0: h0,
+        cp: { x: (h0.x + h1.x) / 2, y: a.cy },
+        p1: h1,
+        labelPos: { x: (h0.x + h1.x) / 2, y: Math.min(a.top, b.top) - 14 }
       };
     }
 
-    var compHeight = 560;
-    var cBoxW = Math.min(200, Math.max(140, width - 68));
-    var cBoxH = 42;
-    var cx = width / 2;
+    // Mobile Single-Column Vertical Routes
+    var gutterX = Math.max(rects.svcA.right + 18, stageW - 10);
+    if (fromKey === 'svcA' && toKey === 'broker') {
+      var mb0 = { x: a.right, y: a.cy };
+      var mb1 = { x: b.right, y: b.cy };
+      var mbcp = { x: gutterX, y: (mb0.y + mb1.y) / 2 };
+      return {
+        p0: mb0,
+        cp: mbcp,
+        p1: mb1,
+        labelPos: { x: b.cx + 28, y: (rects.relay.bottom + b.top) / 2 }
+      };
+    }
+    if (fromKey === 'svcB' && toKey === 'broker') {
+      var mk0 = { x: a.right, y: a.cy };
+      var mk1 = { x: b.right, y: b.cy };
+      var mkcp = { x: gutterX, y: (mk0.y + mk1.y) / 2 };
+      var brokerBot = hasBrokerTray ? rects.brokerTray.bottom : b.bottom;
+      return {
+        p0: mk0,
+        cp: mkcp,
+        p1: mk1,
+        labelPos: { x: b.cx + 32, y: (brokerBot + a.top) / 2 }
+      };
+    }
 
+    var isDown = b.cy >= a.cy;
+    var v0Y = fromKey === 'broker' && isDown && hasBrokerTray
+      ? rects.brokerTray.bottom
+      : isDown
+      ? a.bottom
+      : a.top;
+    var v1Y = isDown ? b.top : b.bottom;
+    var v0 = { x: a.cx, y: v0Y };
+    var v1 = { x: b.cx, y: v1Y };
+    var vMid = { x: (v0.x + v1.x) / 2, y: (v0.y + v1.y) / 2 };
+    var vLabelY =
+      fromKey === 'dbA' && toKey === 'relay'
+        ? v1.y - 16
+        : fromKey === 'relay' && toKey === 'dbA'
+        ? v0.y - 16
+        : vMid.y;
     return {
-      isCompact: true,
-      width: width,
-      logicalHeight: compHeight,
-      boxW: cBoxW,
-      boxH: cBoxH,
-      nodes: {
-        svcA: { x: cx, y: 48, title: '訂單服務', sub: 'Order Service' },
-        dbA: { x: cx, y: 136, title: 'Order DB', sub: 'orders + outbox' },
-        relay: { x: cx, y: 234, title: 'Outbox Relay', sub: relayMode === 'cdc' ? 'CDC (WAL)' : 'Polling' },
-        broker: { x: cx, y: 326, title: 'Message Broker', sub: 'Kafka/RabbitMQ' },
-        svcB: { x: cx, y: 424, title: '出貨服務', sub: 'Shipping Svc' },
-        dbB: { x: cx, y: 512, title: 'Shipping DB', sub: 'inbox+shipments' }
-      }
+      p0: v0,
+      cp: vMid,
+      p1: v1,
+      labelPos: { x: vMid.x, y: vLabelY }
     };
   }
 
-  function getEdgeCurve(layout, fromKey, toKey) {
-    var n = layout.nodes;
-    var a = n[fromKey];
-    var b = n[toKey];
-    var hw = layout.boxW / 2;
-    var hh = layout.boxH / 2;
-
-    if (!layout.isCompact) {
-      if (fromKey === 'svcA' && toKey === 'dbA') {
-        return { p0: { x: a.x, y: a.y + hh }, cp: { x: a.x, y: (a.y + b.y) / 2 }, p1: { x: b.x, y: b.y - hh }, labelPos: { x: a.x, y: (a.y + b.y) / 2 } };
-      }
-      if (fromKey === 'dbA' && toKey === 'svcA') {
-        return { p0: { x: a.x, y: a.y - hh }, cp: { x: a.x, y: (a.y + b.y) / 2 }, p1: { x: b.x, y: b.y + hh }, labelPos: { x: a.x, y: (a.y + b.y) / 2 } };
-      }
-      if (fromKey === 'svcB' && toKey === 'dbB') {
-        return { p0: { x: a.x, y: a.y + hh }, cp: { x: a.x, y: (a.y + b.y) / 2 }, p1: { x: b.x, y: b.y - hh }, labelPos: { x: a.x, y: (a.y + b.y) / 2 } };
-      }
-      if (fromKey === 'dbA' && toKey === 'relay') {
-        var p0 = { x: a.x + hw * 0.45, y: a.y - hh };
-        var p1 = { x: b.x, y: b.y + hh };
-        var cp = { x: (p0.x + p1.x) / 2 + 12, y: (p0.y + p1.y) / 2 + 10 };
-        var mid = quadPoint(p0, cp, p1, 0.5);
-        return { p0: p0, cp: cp, p1: p1, labelPos: { x: mid.x + 8, y: mid.y + 8 } };
-      }
-      if (fromKey === 'relay' && toKey === 'dbA') {
-        var r0 = { x: a.x, y: a.y + hh };
-        var r1 = { x: b.x + hw * 0.45, y: b.y - hh };
-        var rcp = { x: (r0.x + r1.x) / 2 + 12, y: (r0.y + r1.y) / 2 + 10 };
-        var rmid = quadPoint(r0, rcp, r1, 0.5);
-        return { p0: r0, cp: rcp, p1: r1, labelPos: { x: rmid.x + 8, y: rmid.y + 8 } };
-      }
-      if (fromKey === 'svcA' && toKey === 'broker') {
-        var s0 = { x: a.x, y: a.y - hh };
-        var s1 = { x: b.x, y: b.y - hh };
-        var cpY = Math.max(6, a.y - hh - (isExpanded ? 42 : 36));
-        var scp = { x: (s0.x + s1.x) / 2, y: cpY };
-        return { p0: s0, cp: scp, p1: s1, labelPos: { x: scp.x, y: isExpanded ? 24 : 15 } };
-      }
-      if (fromKey === 'svcB' && toKey === 'broker') {
-        var k0 = { x: a.x - hw, y: a.y + hh * 0.36 };
-        var k1 = { x: b.x + hw, y: b.y + hh * 0.36 };
-        var midRowY = (n.svcA.y + n.dbA.y) / 2;
-        var kcp = { x: (k0.x + k1.x) / 2, y: midRowY + 14 };
-        return { p0: k0, cp: kcp, p1: k1, labelPos: { x: kcp.x, y: midRowY + 2 } };
-      }
-      var h0 = { x: a.x + hw, y: a.y };
-      var h1 = { x: b.x - hw, y: b.y };
-      return { p0: h0, cp: { x: (h0.x + h1.x) / 2, y: a.y }, p1: h1, labelPos: { x: (h0.x + h1.x) / 2, y: a.y - hh - 10 } };
-    }
-
-    // Compact Single-Column Vertical Mobile Routes
-    var gutterX = Math.min(layout.width - 10, n.svcA.x + hw + 26);
-    if (fromKey === 'svcA' && toKey === 'broker') {
-      var mb0 = { x: a.x + hw, y: a.y };
-      var mb1 = { x: b.x + hw, y: b.y };
-      var mbcp = { x: gutterX, y: (mb0.y + mb1.y) / 2 };
-      return { p0: mb0, cp: mbcp, p1: mb1, labelPos: { x: a.x + 22, y: (n.dbA.y + n.relay.y) / 2 } };
-    }
-    if (fromKey === 'svcB' && toKey === 'broker') {
-      var mk0 = { x: a.x + hw, y: a.y };
-      var mk1 = { x: b.x + hw, y: b.y };
-      var mkcp = { x: gutterX, y: (mk0.y + mk1.y) / 2 };
-      return { p0: mk0, cp: mkcp, p1: mk1, labelPos: { x: a.x + 26, y: (n.broker.y + n.svcB.y) / 2 } };
-    }
-
-    var isDown = b.y >= a.y;
-    var v0 = { x: a.x, y: isDown ? a.y + hh : a.y - hh };
-    var v1 = { x: b.x, y: isDown ? b.y - hh : b.y + hh };
-    var vMid = { x: a.x, y: (v0.y + v1.y) / 2 };
-    var labelY = v0.y + (v1.y - v0.y) * 0.36;
-    return { p0: v0, cp: vMid, p1: v1, labelPos: { x: a.x, y: labelY } };
+  function updatePacketOrbPosition() {
+    if (!currentPacketCurve || !packetHaloEl || !packetCoreEl) return;
+    var t = prefersReducedMotion ? 0.78 : packetProgress;
+    var pos = quadPoint(currentPacketCurve.p0, currentPacketCurve.cp, currentPacketCurve.p1, t);
+    packetHaloEl.setAttribute('cx', pos.x.toFixed(1));
+    packetHaloEl.setAttribute('cy', pos.y.toFixed(1));
+    packetCoreEl.setAttribute('cx', pos.x.toFixed(1));
+    packetCoreEl.setAttribute('cy', pos.y.toFixed(1));
   }
 
-  function drawCanvas() {
-    var palette = KA.getPalette();
-    var parentWidth = (canvas.parentElement && canvas.parentElement.clientWidth) || 680;
-    var previewLayout = computeLayout(parentWidth);
-    var setup = KA.setupHiDPICanvas(canvas, previewLayout.logicalHeight);
-    if (!setup || !setup.ctx) return;
+  function renderTopologyEdges() {
+    if (!topoStageEl || !topoSvgEl) return;
+    var stageW = topoStageEl.clientWidth;
+    if (!stageW) return;
 
-    var ctx = setup.ctx;
-    var layout = computeLayout(setup.width);
+    var isMobile = stageW < 660;
+    topoStageEl.classList.toggle('is-mobile-layout', isMobile);
+
+    var stageRect = topoStageEl.getBoundingClientRect();
+    var stageH = topoStageEl.clientHeight || stageRect.height;
+    if (!stageRect.width || !stageH) return;
+
+    function relRect(el) {
+      if (!el) return null;
+      var r = el.getBoundingClientRect();
+      return {
+        left: r.left - stageRect.left,
+        right: r.right - stageRect.left,
+        top: r.top - stageRect.top,
+        bottom: r.bottom - stageRect.top,
+        w: r.width,
+        h: r.height,
+        cx: r.left - stageRect.left + r.width / 2,
+        cy: r.top - stageRect.top + r.height / 2
+      };
+    }
+
+    var rects = {
+      svcA: relRect(nodeEls.svcA),
+      dbA: relRect(nodeEls.dbA),
+      relay: relRect(nodeEls.relay),
+      broker: relRect(nodeEls.broker),
+      svcB: relRect(nodeEls.svcB),
+      dbB: relRect(nodeEls.dbB),
+      brokerTray: showStateDetails ? relRect(brokerTrayEl) : null
+    };
+
+    topoSvgEl.setAttribute('viewBox', '0 0 ' + stageW + ' ' + stageH);
+    topoSvgEl.setAttribute('width', String(stageW));
+    topoSvgEl.setAttribute('height', String(stageH));
+    topoSvgEl.textContent = '';
+
+    if (topoLabelsEl) {
+      topoLabelsEl.textContent = '';
+    }
+
+    currentPacketCurve = null;
+    packetHaloEl = null;
+    packetCoreEl = null;
+
+    var palette = KA.getPalette();
     var scenario = SCENARIOS[currentScenarioIdx];
     var step = scenario.steps[currentStepIdx];
 
-    ctx.clearRect(0, 0, setup.width, setup.height);
-
-    // Subtle canvas background grid
-    ctx.save();
-    ctx.strokeStyle = palette.border;
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = 1;
-    for (var gx = 28; gx < setup.width; gx += 32) {
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx, setup.height);
-      ctx.stroke();
-    }
-    for (var gy = 28; gy < setup.height; gy += 32) {
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(setup.width, gy);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    var n = layout.nodes;
-    var hw = layout.boxW / 2;
-    var hh = layout.boxH / 2;
-
-    // Draw Local ACID Transaction Boundaries (Order TX / Shipping TX)
-    function drawTxBoundary(nodeA, nodeB, label, active) {
-      var pad = layout.isCompact ? 8 : isExpanded ? 11 : 9;
-      var minX = Math.min(nodeA.x, nodeB.x) - hw - pad;
-      var maxX = Math.max(nodeA.x, nodeB.x) + hw + pad;
-      var minY = Math.min(nodeA.y, nodeB.y) - hh - pad;
-      var maxY = Math.max(nodeA.y, nodeB.y) + hh + pad;
-
-      ctx.save();
-      ctx.setLineDash([5, 4]);
-      drawRoundedRect(ctx, minX, minY, maxX - minX, maxY - minY, 12);
-      if (active) {
-        ctx.fillStyle = palette.accentSoft;
-        ctx.fill();
-        ctx.strokeStyle = palette.accent;
-        ctx.lineWidth = 1.8;
-      } else {
-        ctx.strokeStyle = palette.borderStrong;
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 1.1;
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.globalAlpha = active ? 1 : 0.72;
-      ctx.font = '700 10.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = active ? palette.accent : palette.muted;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      var labelY = layout.isCompact && label.indexOf('Order TX') === 0 ? minY - 10 : maxY + 11;
-      ctx.fillText(label, (minX + maxX) / 2, labelY);
-      ctx.restore();
+    // 1. Desktop Tether connecting Message Broker to its Queue Tray below the ACK corridor
+    if (showStateDetails && !isMobile && rects.broker && rects.brokerTray && rects.brokerTray.h > 0) {
+      var bTone = cardToneToKey(step.state.brokerCard);
+      var tetherColor = bTone ? toneColor(palette, bTone) : palette.borderStrong;
+      var tetherOpacity = bTone ? '0.72' : '0.6';
+      topoSvgEl.appendChild(
+        createSvgEl('line', {
+          x1: rects.broker.cx.toFixed(1),
+          y1: rects.broker.bottom.toFixed(1),
+          x2: rects.brokerTray.cx.toFixed(1),
+          y2: rects.brokerTray.top.toFixed(1),
+          stroke: tetherColor,
+          'stroke-width': '1.6',
+          'stroke-dasharray': '4 3',
+          'stroke-opacity': tetherOpacity
+        })
+      );
     }
 
-    drawTxBoundary(n.svcA, n.dbA, 'Order TX · Local ACID', !!step.txA);
-    drawTxBoundary(n.svcB, n.dbB, 'Shipping TX · Local ACID', !!step.txB);
-
-    // Draw Base Structural Connectors
+    // 2. Base Structural Connectors
     var baseConnections = scenario.usesRelay
       ? [
           ['svcA', 'dbA'],
@@ -2922,121 +3153,141 @@
         ];
 
     baseConnections.forEach(function (pair) {
-      var curve = getEdgeCurve(layout, pair[0], pair[1]);
-      ctx.save();
-      ctx.strokeStyle = palette.borderStrong;
-      ctx.lineWidth = 1.4;
-      ctx.globalAlpha = 0.55;
-      ctx.beginPath();
-      ctx.moveTo(curve.p0.x, curve.p0.y);
-      ctx.quadraticCurveTo(curve.cp.x, curve.cp.y, curve.p1.x, curve.p1.y);
-      ctx.stroke();
-      ctx.restore();
+      var curve = getDomEdgeCurve(rects, isMobile, stageW, pair[0], pair[1]);
+      if (!curve) return;
+      var d =
+        'M ' +
+        curve.p0.x.toFixed(1) +
+        ' ' +
+        curve.p0.y.toFixed(1) +
+        ' Q ' +
+        curve.cp.x.toFixed(1) +
+        ' ' +
+        curve.cp.y.toFixed(1) +
+        ' ' +
+        curve.p1.x.toFixed(1) +
+        ' ' +
+        curve.p1.y.toFixed(1);
+      topoSvgEl.appendChild(
+        createSvgEl('path', {
+          d: d,
+          fill: 'none',
+          stroke: palette.borderStrong,
+          'stroke-width': '1.5',
+          'stroke-opacity': '0.55'
+        })
+      );
     });
 
-    // Draw Active / Fault Edge + Single Unified Pill Label
-    function drawHighlightedEdge(edgeSpec, isFault) {
+    // 3. Highlighted Active / Fault Edge + Arrowhead + Clamped HTML Pill Label
+    function drawSvgEdge(edgeSpec, isFault) {
       if (!edgeSpec) return;
-      var curve = getEdgeCurve(layout, edgeSpec.from, edgeSpec.to);
-      var col = toneColor(palette, edgeSpec.tone || (isFault ? 'danger' : 'accent'));
-      ctx.save();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.6;
-      if (isFault) {
-        ctx.setLineDash([6, 4]);
-      }
-      ctx.beginPath();
-      ctx.moveTo(curve.p0.x, curve.p0.y);
-      ctx.quadraticCurveTo(curve.cp.x, curve.cp.y, curve.p1.x, curve.p1.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      var curve = getDomEdgeCurve(rects, isMobile, stageW, edgeSpec.from, edgeSpec.to);
+      if (!curve) return;
+
+      var tone = edgeSpec.tone || (isFault ? 'danger' : 'accent');
+      var col = toneColor(palette, tone);
       var endAng = quadAngle(curve.p0, curve.cp, curve.p1, 0.98);
-      drawArrowHead(ctx, curve.p1.x, curve.p1.y, endAng, col);
-      ctx.restore();
+      var lineEndX = curve.p1.x - 3 * Math.cos(endAng);
+      var lineEndY = curve.p1.y - 3 * Math.sin(endAng);
+
+      var d =
+        'M ' +
+        curve.p0.x.toFixed(1) +
+        ' ' +
+        curve.p0.y.toFixed(1) +
+        ' Q ' +
+        curve.cp.x.toFixed(1) +
+        ' ' +
+        curve.cp.y.toFixed(1) +
+        ' ' +
+        lineEndX.toFixed(1) +
+        ' ' +
+        lineEndY.toFixed(1);
+
+      var pathAttrs = {
+        d: d,
+        fill: 'none',
+        stroke: col,
+        'stroke-width': '2.6',
+        'stroke-linecap': 'round'
+      };
+      if (isFault) {
+        pathAttrs['stroke-dasharray'] = '6 4';
+      }
+      topoSvgEl.appendChild(createSvgEl('path', pathAttrs));
+
+      var len = 8.5;
+      var ax1 = curve.p1.x - len * Math.cos(endAng - Math.PI / 6);
+      var ay1 = curve.p1.y - len * Math.sin(endAng - Math.PI / 6);
+      var ax2 = curve.p1.x - len * Math.cos(endAng + Math.PI / 6);
+      var ay2 = curve.p1.y - len * Math.sin(endAng + Math.PI / 6);
+
+      topoSvgEl.appendChild(
+        createSvgEl('polygon', {
+          points:
+            curve.p1.x.toFixed(1) +
+            ',' +
+            curve.p1.y.toFixed(1) +
+            ' ' +
+            ax1.toFixed(1) +
+            ',' +
+            ay1.toFixed(1) +
+            ' ' +
+            ax2.toFixed(1) +
+            ',' +
+            ay2.toFixed(1),
+          fill: col
+        })
+      );
 
       var labelStr = resolveText(edgeSpec.label);
-      drawPillLabel(ctx, curve.labelPos.x, curve.labelPos.y, labelStr, col, palette.surface, col, setup.width);
+      if (labelStr && topoLabelsEl) {
+        var pill = document.createElement('span');
+        pill.className = 'oi-edge-pill';
+        if (tone === 'ok' || tone === 'warn' || tone === 'danger') {
+          pill.classList.add('is-' + tone);
+        }
+        pill.textContent = labelStr;
+        pill.style.left = curve.labelPos.x.toFixed(1) + 'px';
+        pill.style.top = curve.labelPos.y.toFixed(1) + 'px';
+        topoLabelsEl.appendChild(pill);
+
+        var pw = pill.offsetWidth || 72;
+        var ph = pill.offsetHeight || 20;
+        var clampedX = Math.max(pw / 2 + 6, Math.min(stageW - pw / 2 - 6, curve.labelPos.x));
+        var clampedY = Math.max(ph / 2 + 4, Math.min(stageH - ph / 2 - 4, curve.labelPos.y));
+        pill.style.left = clampedX.toFixed(1) + 'px';
+        pill.style.top = clampedY.toFixed(1) + 'px';
+      }
     }
 
-    drawHighlightedEdge(step.edge, false);
-    drawHighlightedEdge(step.faultEdge, true);
+    drawSvgEdge(step.edge, false);
+    drawSvgEdge(step.faultEdge, true);
 
-    // Draw Nodes
-    var nodeKeys = ['svcA', 'dbA', 'relay', 'broker', 'svcB', 'dbB'];
-    nodeKeys.forEach(function (key) {
-      var node = n[key];
-      var x = node.x - hw;
-      var y = node.y - hh;
-      var isDisabled = key === 'relay' && !scenario.usesRelay;
-      var isFault = step.faultNode === key;
-      var isActive = Array.isArray(step.activeNodes) && step.activeNodes.indexOf(key) !== -1;
-
-      var subText = node.sub;
-      if (key === 'dbA') {
-        subText = scenario.usesRelay ? 'orders + outbox' : 'orders only';
-      } else if (key === 'dbB') {
-        subText = scenario.usesInbox ? 'inbox+shipments' : 'shipments only';
-      } else if (key === 'relay' && !scenario.usesRelay) {
-        subText = 'UNUSED';
-      }
-
-      ctx.save();
-      if (isDisabled) {
-        ctx.globalAlpha = 0.36;
-      }
-
-      drawRoundedRect(ctx, x, y, layout.boxW, layout.boxH, 10);
-      if (isFault) {
-        ctx.fillStyle = palette.dangerSoft;
-        ctx.strokeStyle = palette.danger;
-        ctx.lineWidth = 2.2;
-      } else if (isActive) {
-        ctx.fillStyle = palette.elevated;
-        ctx.strokeStyle = palette.accent;
-        ctx.lineWidth = 2.1;
-      } else {
-        ctx.fillStyle = palette.surface;
-        ctx.strokeStyle = palette.borderStrong;
-        ctx.lineWidth = 1.3;
-      }
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '700 12.5px "Plus Jakarta Sans", "Noto Sans TC", sans-serif';
-      ctx.fillStyle = isFault ? palette.danger : palette.ink;
-      ctx.fillText(node.title, node.x, node.y - 8);
-
-      var subSize = layout.boxW < 120 ? '9.5px' : '10.2px';
-      ctx.font = '500 ' + subSize + ' "JetBrains Mono", monospace';
-      ctx.fillStyle = isFault ? palette.danger : isActive ? palette.accent : palette.muted;
-      ctx.fillText(subText, node.x, node.y + 9);
-      ctx.restore();
-    });
-
-    // Draw Animated Glowing Packet Orb along active edge
+    // 4. Animated Glowing Packet Orb along active edge
     if (step.packet) {
-      var pCurve = getEdgeCurve(layout, step.packet.from, step.packet.to);
-      var t = prefersReducedMotion ? 0.78 : packetProgress;
-      var pos = quadPoint(pCurve.p0, pCurve.cp, pCurve.p1, t);
-      var pCol = toneColor(palette, step.packet.tone || 'accent');
-      var pHalo = toneSoft(palette, step.packet.tone || 'accent');
+      var pCurve = getDomEdgeCurve(rects, isMobile, stageW, step.packet.from, step.packet.to);
+      if (pCurve) {
+        currentPacketCurve = pCurve;
+        var pCol = toneColor(palette, step.packet.tone || 'accent');
+        var pHalo = toneSoft(palette, step.packet.tone || 'accent');
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 12, 0, Math.PI * 2);
-      ctx.fillStyle = pHalo;
-      ctx.fill();
+        packetHaloEl = createSvgEl('circle', {
+          r: '12',
+          fill: pHalo
+        });
+        packetCoreEl = createSvgEl('circle', {
+          r: '6',
+          fill: pCol,
+          stroke: palette.surface,
+          'stroke-width': '1.8'
+        });
 
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 6, 0, Math.PI * 2);
-      ctx.fillStyle = pCol;
-      ctx.fill();
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = palette.surface;
-      ctx.stroke();
-      ctx.restore();
+        topoSvgEl.appendChild(packetHaloEl);
+        topoSvgEl.appendChild(packetCoreEl);
+        updatePacketOrbPosition();
+      }
     }
   }
 
@@ -3049,11 +3300,13 @@
     var step = scenario.steps[currentStepIdx];
     if (!step.packet || prefersReducedMotion) {
       packetProgress = 0.78;
-      drawCanvas();
+      renderTopologyEdges();
       return;
     }
 
     packetProgress = 0.14;
+    renderTopologyEdges();
+
     var startTs = null;
     var duration = 520;
 
@@ -3063,7 +3316,11 @@
       var raw = Math.min(1, elapsed / duration);
       var eased = 1 - Math.pow(1 - raw, 3);
       packetProgress = 0.14 + eased * 0.7;
-      drawCanvas();
+      if (currentPacketCurve && packetHaloEl && packetCoreEl) {
+        updatePacketOrbPosition();
+      } else {
+        renderTopologyEdges();
+      }
       if (raw < 1) {
         animRafId = root.requestAnimationFrame(tick);
       } else {
@@ -3079,14 +3336,14 @@
     var step = scenario.steps[currentStepIdx];
 
     updateRelayHint(scenario);
-    renderStateCards(scenario, step);
+    renderTopologyNodes(scenario, step);
     renderVerdict(step);
     renderNarrativeAndLog(scenario, currentStepIdx);
 
     if (triggerAnim) {
       startPacketAnimation();
     } else {
-      drawCanvas();
+      renderTopologyEdges();
     }
   }
 
@@ -3127,6 +3384,30 @@
       renderAll(true);
     }
   });
+
+  // Bind State Detail Visibility Toggle (Button + Clickable Persistence Nodes)
+  if (stateToggleBtnEl) {
+    stateToggleBtnEl.addEventListener('click', function () {
+      setShowStateDetails(!showStateDetails);
+    });
+  }
+
+  if (topoStageEl) {
+    topoStageEl.addEventListener('click', function (e) {
+      var target = e.target && e.target.closest('[data-persist-toggle]');
+      if (!target) return;
+      setShowStateDetails(!showStateDetails);
+    });
+
+    topoStageEl.addEventListener('keydown', function (e) {
+      var target = e.target && e.target.closest('[data-persist-toggle]');
+      if (!target) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setShowStateDetails(!showStateDetails);
+      }
+    });
+  }
 
   // Bind Scenario Picker (Dropdown + Prev/Next)
   if (scenarioSelectEl) {
@@ -3208,37 +3489,50 @@
     }
     var tag = e.target && e.target.tagName;
     if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+    var isBtnRole = e.target && e.target.getAttribute && e.target.getAttribute('role') === 'button';
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       if (playback) playback.prev();
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       if (playback) playback.next();
-    } else if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A') {
+    } else if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      setShowStateDetails(!showStateDetails);
+    } else if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A' && !isBtnRole) {
       e.preventDefault();
       if (playback) playback.toggle();
     }
   });
 
-  function redrawAllCanvases() {
-    drawCanvas();
+  function redrawAllStages() {
+    renderTopologyEdges();
     dualWriteControllers.forEach(function (c) {
       if (c.redraw) c.redraw();
     });
   }
 
-  // Theme & Viewport Resize Listeners
+  // Theme, Webfont & Viewport Resize Listeners
   root.addEventListener('ka:themechange', function () {
-    redrawAllCanvases();
+    redrawAllStages();
   });
 
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      redrawAllStages();
+    });
+  }
+
   var resizeTimer = null;
-  if ('ResizeObserver' in root && canvas.parentElement) {
+  if ('ResizeObserver' in root) {
     var ro = new ResizeObserver(function () {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(redrawAllCanvases, 40);
+      resizeTimer = setTimeout(redrawAllStages, 40);
     });
-    ro.observe(canvas.parentElement);
+    ro.observe(topoStageEl);
+    if (topoGridEl) {
+      ro.observe(topoGridEl);
+    }
     var dwWrapA = document.getElementById('oi-dw-canvas-a');
     if (dwWrapA && dwWrapA.parentElement) {
       ro.observe(dwWrapA.parentElement);
@@ -3246,7 +3540,7 @@
   } else {
     root.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(redrawAllCanvases, 60);
+      resizeTimer = setTimeout(redrawAllStages, 60);
     });
   }
 
