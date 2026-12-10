@@ -247,7 +247,7 @@
     {
       step: 2,
       tone: 'accent',
-      status: '2. 唯一鍵佔位（Claim）：在 Shipping TX 內先寫入 inbox_messages 主鍵，辨識是否已處理過。',
+      status: '2. 原子寫入去重鍵（Deduplication Gate）：在 Shipping TX 內先寫入 inbox_messages 複合主鍵，辨識是否已處理過。',
       texts: {
         'oi-ib-caller-sub': '等待 200 OK',
         'oi-ib-caller-tag': '含可能重試',
@@ -273,7 +273,7 @@
         'oi-ib-caller-sub': '等待 200 OK',
         'oi-ib-caller-tag': '等待提交確認',
         'oi-ib-svc-status': '條件寫入完成',
-        'oi-ib-tx-badge': 'COMMIT ✓',
+        'oi-ib-tx-badge': 'ACTIVE TX',
         'oi-ib-inbox-val': '首次 OK · 重試衝突',
         'oi-ib-ship-val': 'SHP-101 ✓',
         'oi-ib-ship-cnt': '出貨 ×1 ✓',
@@ -289,7 +289,7 @@
     {
       step: 4,
       tone: 'ok',
-      status: '4. 提交後回 200 OK（Effectively-Once）：就算回應遺失觸發重試，唯一鍵也會攔截，永遠精準出貨 ×1。',
+      status: '4. COMMIT 後回 200 OK（Effectively-Once）：就算回應遺失觸發重試，唯一鍵也會攔截，永遠精準出貨 ×1。',
       texts: {
         'oi-ib-caller-sub': '收到 200 OK ✓',
         'oi-ib-caller-tag': '更新投遞進度',
