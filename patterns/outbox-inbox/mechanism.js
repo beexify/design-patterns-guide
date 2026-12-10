@@ -130,7 +130,7 @@
     {
       step: 1,
       tone: 'accent',
-      status: '1. 同交易落盤：orders 更新與 outbox 事件在同一筆 Order TX 內寫入。',
+      status: '1. 同交易原子寫入：orders 更新與 outbox 事件在同一筆 Order TX 內寫入。',
       texts: {
         'oi-ob-tx-badge': 'ACTIVE TX',
         'oi-ob-orders-val': 'PAID*',
@@ -151,15 +151,15 @@
     {
       step: 2,
       tone: 'ok',
-      status: '2. 生殺完全綁定：同一個 DB 提交點（同成同退），資料處理與待發通知完全一致。',
+      status: '2. 成敗完全綁定：共用同一個 DB 提交點（同成同退），訂單更新與待發通知完全一致。',
       texts: {
         'oi-ob-tx-badge': 'COMMIT ✓',
         'oi-ob-orders-val': 'PAID ✓',
         'oi-ob-bind-txt': '🔗 同提交 · 零裂縫',
         'oi-ob-outbox-val': 'PENDING ✓',
         'oi-ob-relay-sub': '可讀取已提交',
-        'oi-ob-target-sub': '準備接收 API',
-        'oi-ob-target-tag': '已可讀取'
+        'oi-ob-target-sub': '待機',
+        'oi-ob-target-tag': '尚未呼叫'
       },
       nodes: { svc: ['ok', false], relay: ['', false], target: ['', true] },
       tx: ['ok', false],
@@ -196,7 +196,7 @@
     {
       step: 4,
       tone: 'warn',
-      status: '4. 收到 200 OK 後標記（至少一次）：先呼叫 API 再標 SENT；若回寫前中斷，重啟會安全重試。',
+      status: '4. 收到 200 OK 後更新進度（At-Least-Once）：收到 200 OK 後才標記 SENT（或推進 CDC Offset）；若更新進度前中斷，重啟會安全重試。',
       texts: {
         'oi-ob-tx-badge': 'COMMIT ✓',
         'oi-ob-orders-val': 'PAID ✓',
@@ -235,7 +235,7 @@
         'oi-ib-inbox-val': '尚未檢查',
         'oi-ib-ship-val': '尚未開單',
         'oi-ib-ship-cnt': '×0',
-        'oi-ib-skip-cnt': '仍維持 ×1'
+        'oi-ib-skip-cnt': '待機'
       },
       nodes: { caller: ['accent', false], svc: ['accent', false] },
       tx: ['', true],
@@ -251,12 +251,12 @@
       texts: {
         'oi-ib-caller-sub': '等待 200 OK',
         'oi-ib-caller-tag': '含可能重試',
-        'oi-ib-svc-status': '開啟本地 TX',
+        'oi-ib-svc-status': '開啟 Local TX',
         'oi-ib-tx-badge': 'ACTIVE TX',
         'oi-ib-inbox-val': 'INSERT 搶佔唯一鍵',
         'oi-ib-ship-val': '等待檢查結果',
         'oi-ib-ship-cnt': '×0',
-        'oi-ib-skip-cnt': '仍維持 ×1'
+        'oi-ib-skip-cnt': '待機'
       },
       nodes: { caller: ['', true], svc: ['accent', false] },
       tx: ['accent', false],
@@ -268,7 +268,7 @@
     {
       step: 3,
       tone: 'ok',
-      status: '3. 條件開單與去重：首次 INSERT OK 才開單（×1）；重試撞上 PK 衝突則走旁路跳過。',
+      status: '3. 條件開單與去重：首次 INSERT OK 才開單（×1）；重試撞上 PK 衝突則直接略過開單（Bypass）。',
       texts: {
         'oi-ib-caller-sub': '等待 200 OK',
         'oi-ib-caller-tag': '等待提交確認',
@@ -292,10 +292,10 @@
       status: '4. 提交後回 200 OK（Effectively-Once）：就算回應遺失觸發重試，唯一鍵也會攔截，永遠精準出貨 ×1。',
       texts: {
         'oi-ib-caller-sub': '收到 200 OK ✓',
-        'oi-ib-caller-tag': '標記 Outbox SENT',
+        'oi-ib-caller-tag': '更新投遞進度',
         'oi-ib-svc-status': '回傳 200 OK ✓',
         'oi-ib-tx-badge': 'COMMIT ✓',
-        'oi-ib-inbox-val': '已落盤 ✓',
+        'oi-ib-inbox-val': '已寫入 ✓',
         'oi-ib-ship-val': 'SHP-101 ✓',
         'oi-ib-ship-cnt': '永遠 ×1 ✓',
         'oi-ib-skip-cnt': '仍維持 ×1'
