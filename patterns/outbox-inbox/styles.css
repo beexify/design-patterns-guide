@@ -1017,8 +1017,8 @@
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 1.18fr 0.82fr 1.06fr 1.18fr;
-  gap: 0 28px;
+  grid-template-columns: 1.15fr 0.82fr 1.15fr;
+  gap: 0 36px;
   align-items: start;
 }
 
@@ -1094,8 +1094,7 @@
   border-color: var(--ka-accent-border);
 }
 
-.oi-node[data-persist-toggle]:focus-visible,
-.oi-broker-tray:focus-visible {
+.oi-node[data-persist-toggle]:focus-visible {
   outline: 2px solid var(--ka-accent);
   outline-offset: 2px;
 }
@@ -1286,125 +1285,8 @@
   font-weight: 500;
 }
 
-/* Tethered Broker Queue Snapshot Card (Row 2, clear of ACK corridor) */
-.oi-broker-tray {
-  background-color: var(--ka-recessed);
-  border: 1px solid var(--ka-border-strong);
-  border-radius: 9px;
-  padding: 0.34rem 0.42rem;
-  cursor: pointer;
-  min-width: 0;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
-}
-
-.oi-broker-tray:hover {
-  border-color: var(--ka-accent-border);
-}
-
-.oi-broker-tray.is-accent {
-  border-color: var(--ka-accent-border);
-  background-color: var(--ka-accent-soft);
-}
-
-.oi-broker-tray.is-ok {
-  border-color: var(--ka-ok-border);
-  background-color: var(--ka-ok-soft);
-}
-
-.oi-broker-tray.is-warn {
-  border-color: var(--ka-warn-border);
-  background-color: var(--ka-warn-soft);
-}
-
-.oi-broker-tray.is-danger {
-  border-color: var(--ka-danger-border);
-  background-color: var(--ka-danger-soft);
-}
-
-.oi-broker-tray__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.3rem;
-  min-width: 0;
-}
-
-.oi-broker-tray__title {
-  font-family: var(--ka-font-mono);
-  font-size: 0.63rem;
-  font-weight: 700;
-  color: var(--ka-muted);
-  white-space: nowrap;
-}
-
-.oi-broker-tray__pill {
-  padding: 0.05rem 0.36rem;
-  border-radius: 4px;
-  border: 1px solid var(--ka-border);
-  background-color: var(--ka-surface);
-  font-family: var(--ka-font-mono);
-  font-size: 0.61rem;
-  font-weight: 700;
-  color: var(--ka-muted);
-  white-space: nowrap;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.oi-broker-tray__pill.is-accent {
-  border-color: var(--ka-accent-border);
-  color: var(--ka-accent);
-}
-
-.oi-broker-tray__pill.is-ok {
-  border-color: var(--ka-ok-border);
-  color: var(--ka-ok);
-}
-
-.oi-broker-tray__pill.is-warn {
-  border-color: var(--ka-warn-border);
-  color: var(--ka-warn);
-}
-
-.oi-broker-tray__pill.is-danger {
-  border-color: var(--ka-danger-border);
-  color: var(--ka-danger);
-}
-
-.oi-broker-tray__msg {
-  margin-top: 0.24rem;
-  padding: 0.19rem 0.34rem;
-  border-radius: 5px;
-  background-color: var(--ka-surface);
-  border: 1px solid var(--ka-border);
-  font-family: var(--ka-font-mono);
-  font-size: 0.65rem;
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--ka-ink);
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.oi-broker-tray.is-danger .oi-broker-tray__msg {
-  color: var(--ka-danger);
-  border-color: var(--ka-danger-border);
-}
-
-.oi-broker-tray.is-warn .oi-broker-tray__msg {
-  color: var(--ka-warn);
-  border-color: var(--ka-warn-border);
-}
-
-.oi-broker-tray.is-ok .oi-broker-tray__msg {
-  color: var(--ka-ok);
-  border-color: var(--ka-ok-border);
-}
-
 /* 2a State Collapsed Mode */
-.oi-topo-stage.is-state-compact .oi-node__drawer,
-.oi-topo-stage.is-state-compact .oi-broker-tray {
+.oi-topo-stage.is-state-compact .oi-node__drawer {
   display: none;
 }
 
@@ -1437,10 +1319,6 @@
   width: 100%;
   padding-top: 0;
   gap: 8px;
-}
-
-.oi-topo-stage.is-mobile-layout .oi-broker-tray {
-  border-style: dashed;
 }
 
 @media (max-width: 659px) {
@@ -1735,7 +1613,7 @@ body.oi-sim-focus-open {
 }
 
 .oi-sim-card.is-expanded .oi-topo-stage:not(.is-mobile-layout) .oi-topo-grid {
-  gap: 0 38px;
+  gap: 0 48px;
 }
 
 .oi-sim-card.is-expanded .oi-topo-stage:not(.is-mobile-layout) .oi-tx-group,
@@ -1839,4 +1717,101 @@ body.oi-sim-focus-open {
 
 .oi-pitfall-summary > span:first-child {
   flex: 1 1 240px;
+}
+
+/* Section 07: Transport Extension Diagrams */
+.oi-ext-diagram-wrap {
+  background-color: var(--ka-recessed);
+  border: 1px solid var(--ka-border);
+  border-radius: var(--ka-radius-md);
+  padding: 0.55rem;
+  margin-bottom: 0.8rem;
+}
+
+.oi-ext-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.oi-ext-box {
+  fill: var(--ka-surface);
+  stroke: var(--ka-border-strong);
+  stroke-width: 1.3;
+}
+
+.oi-ext-box--accent {
+  fill: var(--ka-accent-soft);
+  stroke: var(--ka-accent);
+}
+
+.oi-ext-box--ok {
+  fill: var(--ka-ok-soft);
+  stroke: var(--ka-ok);
+}
+
+.oi-ext-box--info {
+  fill: var(--ka-info-soft);
+  stroke: var(--ka-info);
+}
+
+.oi-ext-pill {
+  fill: var(--ka-accent-soft);
+  stroke: var(--ka-accent-border);
+  stroke-width: 1;
+}
+
+.oi-ext-pill--ok {
+  fill: var(--ka-surface);
+  stroke: var(--ka-ok-border);
+}
+
+.oi-ext-title {
+  font-family: var(--ka-font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--ka-ink);
+}
+
+.oi-ext-sub {
+  font-family: var(--ka-font-mono);
+  font-size: 9.2px;
+  font-weight: 600;
+  fill: var(--ka-muted);
+}
+
+.oi-ext-mono {
+  font-family: var(--ka-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: var(--ka-accent);
+}
+
+.oi-ext-mono--ok {
+  fill: var(--ka-ok);
+}
+
+.oi-ext-edge {
+  stroke: var(--ka-accent);
+  stroke-width: 1.6;
+}
+
+.oi-ext-edge--ok {
+  stroke: var(--ka-ok);
+}
+
+.oi-ext-edge--info {
+  stroke: var(--ka-info);
+}
+
+.oi-ext-edge-lbl {
+  font-family: var(--ka-font-mono);
+  font-size: 9.2px;
+  font-weight: 700;
+  fill: var(--ka-accent);
+}
+
+.oi-ext-edge-lbl--ok {
+  fill: var(--ka-ok);
 }

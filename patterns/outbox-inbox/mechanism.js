@@ -137,83 +137,83 @@
         'oi-ob-bind-txt': '同一交易 · 同成同退',
         'oi-ob-outbox-val': '+PENDING*',
         'oi-ob-relay-sub': '不可見未提交',
-        'oi-ob-broker-sub': '待機',
-        'oi-ob-broker-tag': '尚未通知'
+        'oi-ob-target-sub': '待機',
+        'oi-ob-target-tag': '尚未呼叫'
       },
-      nodes: { svc: ['accent', false], relay: ['', true], broker: ['', true] },
+      nodes: { svc: ['accent', false], relay: ['', true], target: ['', true] },
       tx: ['accent', false],
       tables: { orders: ['accent', false], outbox: ['accent', false] },
       bind: 'accent',
-      edges: { write: 'accent', read: '', pub: '', ack: '', mark: '' },
+      edges: { write: 'accent', read: '', call: '', res: '', mark: '' },
       retryNote: false,
       orbs: [{ pathId: 'oi-ob-p-write', tone: 'accent' }]
     },
     {
       step: 2,
       tone: 'ok',
-      status: '2. 生殺完全綁定：同一個 DB 提交點（同成同退），資料處理與訊息完全一致。',
+      status: '2. 生殺完全綁定：同一個 DB 提交點（同成同退），資料處理與待發通知完全一致。',
       texts: {
         'oi-ob-tx-badge': 'COMMIT ✓',
         'oi-ob-orders-val': 'PAID ✓',
         'oi-ob-bind-txt': '🔗 同提交 · 零裂縫',
         'oi-ob-outbox-val': 'PENDING ✓',
         'oi-ob-relay-sub': '可讀取已提交',
-        'oi-ob-broker-sub': '準備接收',
-        'oi-ob-broker-tag': '已可讀取'
+        'oi-ob-target-sub': '準備接收 API',
+        'oi-ob-target-tag': '已可讀取'
       },
-      nodes: { svc: ['ok', false], relay: ['', false], broker: ['', true] },
+      nodes: { svc: ['ok', false], relay: ['', false], target: ['', true] },
       tx: ['ok', false],
       tables: { orders: ['ok', false], outbox: ['ok', false] },
       bind: 'ok',
-      edges: { write: 'ok', read: '', pub: '', ack: '', mark: '' },
+      edges: { write: 'ok', read: '', call: '', res: '', mark: '' },
       retryNote: false,
       orbs: []
     },
     {
       step: 3,
       tone: 'accent',
-      status: '3. 非同步投遞：Relay 讀取已提交事件送入 Broker，確認前 outbox 仍保留不漏傳。',
+      status: '3. 非同步呼叫 API：Relay 讀取已提交紀錄呼叫 POST /shipments，確認前 outbox 仍保留不漏發。',
       texts: {
         'oi-ob-tx-badge': 'COMMIT ✓',
         'oi-ob-orders-val': 'PAID ✓',
         'oi-ob-bind-txt': '🔗 同提交 · 零裂縫',
         'oi-ob-outbox-val': 'PENDING',
         'oi-ob-relay-sub': '只讀 Committed',
-        'oi-ob-broker-sub': 'OrderPaid ✓',
-        'oi-ob-broker-tag': '不漏傳'
+        'oi-ob-target-sub': 'POST /shipments',
+        'oi-ob-target-tag': '處理中 · 不漏傳'
       },
-      nodes: { svc: ['', true], relay: ['accent', false], broker: ['accent', false] },
+      nodes: { svc: ['', true], relay: ['accent', false], target: ['accent', false] },
       tx: ['ok', false],
       tables: { orders: ['ok', true], outbox: ['accent', false] },
       bind: 'ok',
-      edges: { write: '', read: 'accent', pub: 'accent', ack: '', mark: '' },
+      edges: { write: '', read: 'accent', call: 'accent', res: '', mark: '' },
       retryNote: false,
       orbs: [
         { pathId: 'oi-ob-p-read', tone: 'accent' },
-        { pathId: 'oi-ob-p-pub', tone: 'accent' }
+        { pathId: 'oi-ob-p-call', tone: 'accent' }
       ]
     },
     {
       step: 4,
       tone: 'warn',
-      status: '4. 確認後標記（至少一次）：先發 Broker 再標 PUBLISHED；若回寫前中斷，重啟會安全重送。',
+      status: '4. 收到 200 OK 後標記（至少一次）：先呼叫 API 再標 SENT；若回寫前中斷，重啟會安全重試。',
       texts: {
         'oi-ob-tx-badge': 'COMMIT ✓',
         'oi-ob-orders-val': 'PAID ✓',
         'oi-ob-bind-txt': '🔗 同提交 · 零裂縫',
-        'oi-ob-outbox-val': 'PUBLISHED ✓',
+        'oi-ob-outbox-val': 'SENT ✓',
         'oi-ob-relay-sub': '更新進度',
-        'oi-ob-broker-sub': '已確認收訖 ✓',
-        'oi-ob-broker-tag': '可能重送 → 至少一次'
+        'oi-ob-target-sub': '回傳 200 OK ✓',
+        'oi-ob-target-tag': '可能重試 → 至少一次'
       },
-      nodes: { svc: ['', true], relay: ['ok', false], broker: ['ok', false] },
+      nodes: { svc: ['', true], relay: ['ok', false], target: ['ok', false] },
       tx: ['ok', false],
       tables: { orders: ['ok', true], outbox: ['ok', false] },
       bind: 'ok',
-      edges: { write: '', read: '', pub: '', ack: 'ok', mark: 'ok' },
+      edges: { write: '', read: '', call: '', res: 'ok', mark: 'ok' },
       retryNote: true,
       orbs: [
-        { pathId: 'oi-ob-p-ack', tone: 'ok' },
+        { pathId: 'oi-ob-p-res', tone: 'ok' },
         { pathId: 'oi-ob-p-mark', tone: 'ok' }
       ]
     }
@@ -226,10 +226,10 @@
     {
       step: 1,
       tone: 'accent',
-      status: '1. 接收未確認事件：出貨服務從 Broker 收到 evt-001（可能是首次，也可能是重送）。',
+      status: '1. 接收 HTTP 請求：出貨服務收到 Relay 呼叫 POST /shipments (evt-001)（可能是首次，也可能是逾時重試）。',
       texts: {
-        'oi-ib-broker-sub': 'UNACKED · evt-001',
-        'oi-ib-broker-tag': '含可能重送',
+        'oi-ib-caller-sub': 'POST · evt-001',
+        'oi-ib-caller-tag': '含可能重試',
         'oi-ib-svc-status': '收到 evt-001',
         'oi-ib-tx-badge': '待機',
         'oi-ib-inbox-val': '尚未檢查',
@@ -237,11 +237,11 @@
         'oi-ib-ship-cnt': '×0',
         'oi-ib-skip-cnt': '仍維持 ×1'
       },
-      nodes: { broker: ['accent', false], svc: ['accent', false] },
+      nodes: { caller: ['accent', false], svc: ['accent', false] },
       tx: ['', true],
       tables: { inbox: ['', true], shipments: ['', true], skipbox: ['', true] },
-      edges: { deliver: 'accent', ack: '', enter: '', ship: '', skip: '', commit: '' },
-      orbA: [{ pathId: 'oi-ib-p-deliver', tone: 'accent' }],
+      edges: { req: 'accent', res: '', enter: '', ship: '', skip: '', commit: '' },
+      orbA: [{ pathId: 'oi-ib-p-req', tone: 'accent' }],
       orbB: []
     },
     {
@@ -249,8 +249,8 @@
       tone: 'accent',
       status: '2. 唯一鍵搶佔：在 Shipping TX 內先寫入 inbox_messages 主鍵，辨識是否已處理過。',
       texts: {
-        'oi-ib-broker-sub': 'UNACKED · 等待處理',
-        'oi-ib-broker-tag': '含可能重送',
+        'oi-ib-caller-sub': '等待 200 OK',
+        'oi-ib-caller-tag': '含可能重試',
         'oi-ib-svc-status': '開啟本地 TX',
         'oi-ib-tx-badge': 'ACTIVE TX',
         'oi-ib-inbox-val': 'INSERT 搶佔唯一鍵',
@@ -258,55 +258,55 @@
         'oi-ib-ship-cnt': '×0',
         'oi-ib-skip-cnt': '仍維持 ×1'
       },
-      nodes: { broker: ['', true], svc: ['accent', false] },
+      nodes: { caller: ['', true], svc: ['accent', false] },
       tx: ['accent', false],
       tables: { inbox: ['accent', false], shipments: ['', true], skipbox: ['', true] },
-      edges: { deliver: '', ack: '', enter: 'accent', ship: '', skip: '', commit: '' },
+      edges: { req: '', res: '', enter: 'accent', ship: '', skip: '', commit: '' },
       orbA: [{ pathId: 'oi-ib-p-enter', tone: 'accent' }],
       orbB: []
     },
     {
       step: 3,
       tone: 'ok',
-      status: '3. 條件開單與去重：首次 INSERT OK 才開單（×1）；重送撞上 PK 衝突則走旁路跳過。',
+      status: '3. 條件開單與去重：首次 INSERT OK 才開單（×1）；重試撞上 PK 衝突則走旁路跳過。',
       texts: {
-        'oi-ib-broker-sub': 'UNACKED · 等 ACK',
-        'oi-ib-broker-tag': '等待提交確認',
+        'oi-ib-caller-sub': '等待 200 OK',
+        'oi-ib-caller-tag': '等待提交確認',
         'oi-ib-svc-status': '條件寫入完成',
         'oi-ib-tx-badge': 'COMMIT ✓',
-        'oi-ib-inbox-val': '首次 OK · 重送衝突',
+        'oi-ib-inbox-val': '首次 OK · 重試衝突',
         'oi-ib-ship-val': 'SHP-101 ✓',
         'oi-ib-ship-cnt': '出貨 ×1 ✓',
         'oi-ib-skip-cnt': '仍維持 ×1'
       },
-      nodes: { broker: ['', true], svc: ['ok', false] },
+      nodes: { caller: ['', true], svc: ['ok', false] },
       tx: ['ok', false],
       tables: { inbox: ['ok', false], shipments: ['ok', false], skipbox: ['warn', false] },
-      edges: { deliver: '', ack: '', enter: '', ship: 'ok', skip: 'warn', commit: '' },
+      edges: { req: '', res: '', enter: '', ship: 'ok', skip: 'warn', commit: '' },
       orbA: [{ pathId: 'oi-ib-p-ship', tone: 'ok' }],
       orbB: [{ pathId: 'oi-ib-p-skip', tone: 'warn' }]
     },
     {
       step: 4,
       tone: 'ok',
-      status: '4. 提交後再 ACK（Effectively-Once）：重送會被唯一鍵攔截，永遠精準出貨 ×1。',
+      status: '4. 提交後回 200 OK（Effectively-Once）：就算回應遺失觸發重試，唯一鍵也會攔截，永遠精準出貨 ×1。',
       texts: {
-        'oi-ib-broker-sub': 'ACKED · 佇列空',
-        'oi-ib-broker-tag': '已安全清除 ✓',
-        'oi-ib-svc-status': '送出 ACK ✓',
+        'oi-ib-caller-sub': '收到 200 OK ✓',
+        'oi-ib-caller-tag': '標記 Outbox SENT',
+        'oi-ib-svc-status': '回傳 200 OK ✓',
         'oi-ib-tx-badge': 'COMMIT ✓',
         'oi-ib-inbox-val': '已落盤 ✓',
         'oi-ib-ship-val': 'SHP-101 ✓',
         'oi-ib-ship-cnt': '永遠 ×1 ✓',
         'oi-ib-skip-cnt': '仍維持 ×1'
       },
-      nodes: { broker: ['ok', false], svc: ['ok', false] },
+      nodes: { caller: ['ok', false], svc: ['ok', false] },
       tx: ['ok', false],
       tables: { inbox: ['ok', false], shipments: ['ok', false], skipbox: ['ok', false] },
-      edges: { deliver: '', ack: 'ok', enter: '', ship: '', skip: '', commit: 'ok' },
+      edges: { req: '', res: 'ok', enter: '', ship: '', skip: '', commit: 'ok' },
       orbA: [
         { pathId: 'oi-ib-p-commit', tone: 'ok' },
-        { pathId: 'oi-ib-p-ack', tone: 'ok' }
+        { pathId: 'oi-ib-p-res', tone: 'ok' }
       ],
       orbB: []
     }
@@ -385,16 +385,16 @@
       outbox: document.getElementById('oi-ob-outbox'),
       bind: document.getElementById('oi-ob-bind'),
       relay: document.getElementById('oi-ob-relay'),
-      broker: document.getElementById('oi-ob-broker'),
+      target: document.getElementById('oi-ob-target'),
       pWrite: document.getElementById('oi-ob-p-write'),
       pRead: document.getElementById('oi-ob-p-read'),
-      pPub: document.getElementById('oi-ob-p-pub'),
-      pAck: document.getElementById('oi-ob-p-ack'),
+      pCall: document.getElementById('oi-ob-p-call'),
+      pRes: document.getElementById('oi-ob-p-res'),
       pMark: document.getElementById('oi-ob-p-mark'),
       lblWrite: document.getElementById('oi-ob-lbl-write'),
       lblRead: document.getElementById('oi-ob-lbl-read'),
-      lblPub: document.getElementById('oi-ob-lbl-pub'),
-      lblAck: document.getElementById('oi-ob-lbl-ack'),
+      lblCall: document.getElementById('oi-ob-lbl-call'),
+      lblRes: document.getElementById('oi-ob-lbl-res'),
       lblMark: document.getElementById('oi-ob-lbl-mark')
     };
 
@@ -408,7 +408,7 @@
 
       setClassState(els.svc, spec.nodes.svc[0], spec.nodes.svc[1]);
       setClassState(els.relay, spec.nodes.relay[0], spec.nodes.relay[1]);
-      setClassState(els.broker, spec.nodes.broker[0], spec.nodes.broker[1]);
+      setClassState(els.target, spec.nodes.target[0], spec.nodes.target[1]);
       setClassState(els.tx, spec.tx[0], spec.tx[1]);
       setClassState(els.orders, spec.tables.orders[0], spec.tables.orders[1]);
       setClassState(els.outbox, spec.tables.outbox[0], spec.tables.outbox[1]);
@@ -416,14 +416,14 @@
 
       setEdgeState(els.pWrite, 'oi-ob-arr', spec.edges.write);
       setEdgeState(els.pRead, 'oi-ob-arr', spec.edges.read);
-      setEdgeState(els.pPub, 'oi-ob-arr', spec.edges.pub);
-      setEdgeState(els.pAck, 'oi-ob-arr', spec.edges.ack);
+      setEdgeState(els.pCall, 'oi-ob-arr', spec.edges.call);
+      setEdgeState(els.pRes, 'oi-ob-arr', spec.edges.res);
       setEdgeState(els.pMark, 'oi-ob-arr', spec.edges.mark);
 
       setPillState(els.lblWrite, spec.edges.write, !!spec.edges.write);
       setPillState(els.lblRead, spec.edges.read, !!spec.edges.read);
-      setPillState(els.lblPub, spec.edges.pub, !!spec.edges.pub);
-      setPillState(els.lblAck, spec.edges.ack, !!spec.edges.ack);
+      setPillState(els.lblCall, spec.edges.call, !!spec.edges.call);
+      setPillState(els.lblRes, spec.edges.res, !!spec.edges.res);
       setPillState(els.lblMark, spec.edges.mark, !!spec.edges.mark);
 
       if (retryNoteEl) {
@@ -460,20 +460,20 @@
     var animA = createOrbAnimator();
     var animB = createOrbAnimator();
     var els = {
-      broker: document.getElementById('oi-ib-broker'),
+      caller: document.getElementById('oi-ib-caller'),
       svc: document.getElementById('oi-ib-svc'),
       tx: document.getElementById('oi-ib-tx'),
       inbox: document.getElementById('oi-ib-inbox'),
       shipments: document.getElementById('oi-ib-shipments'),
       skipbox: document.getElementById('oi-ib-skipbox'),
-      pDeliver: document.getElementById('oi-ib-p-deliver'),
-      pAck: document.getElementById('oi-ib-p-ack'),
+      pReq: document.getElementById('oi-ib-p-req'),
+      pRes: document.getElementById('oi-ib-p-res'),
       pEnter: document.getElementById('oi-ib-p-enter'),
       pShip: document.getElementById('oi-ib-p-ship'),
       pSkip: document.getElementById('oi-ib-p-skip'),
       pCommit: document.getElementById('oi-ib-p-commit'),
-      lblDeliver: document.getElementById('oi-ib-lbl-deliver'),
-      lblAck: document.getElementById('oi-ib-lbl-ack'),
+      lblReq: document.getElementById('oi-ib-lbl-req'),
+      lblRes: document.getElementById('oi-ib-lbl-res'),
       lblEnter: document.getElementById('oi-ib-lbl-enter'),
       lblShip: document.getElementById('oi-ib-lbl-ship'),
       lblSkip: document.getElementById('oi-ib-lbl-skip'),
@@ -488,22 +488,22 @@
         setText(id, spec.texts[id]);
       });
 
-      setClassState(els.broker, spec.nodes.broker[0], spec.nodes.broker[1]);
+      setClassState(els.caller, spec.nodes.caller[0], spec.nodes.caller[1]);
       setClassState(els.svc, spec.nodes.svc[0], spec.nodes.svc[1]);
       setClassState(els.tx, spec.tx[0], spec.tx[1]);
       setClassState(els.inbox, spec.tables.inbox[0], spec.tables.inbox[1]);
       setClassState(els.shipments, spec.tables.shipments[0], spec.tables.shipments[1]);
       setClassState(els.skipbox, spec.tables.skipbox[0], spec.tables.skipbox[1]);
 
-      setEdgeState(els.pDeliver, 'oi-ib-arr', spec.edges.deliver);
-      setEdgeState(els.pAck, 'oi-ib-arr', spec.edges.ack);
+      setEdgeState(els.pReq, 'oi-ib-arr', spec.edges.req);
+      setEdgeState(els.pRes, 'oi-ib-arr', spec.edges.res);
       setEdgeState(els.pEnter, 'oi-ib-arr', spec.edges.enter);
       setEdgeState(els.pShip, 'oi-ib-arr', spec.edges.ship);
       setEdgeState(els.pSkip, 'oi-ib-arr', spec.edges.skip);
       setEdgeState(els.pCommit, 'oi-ib-arr', spec.edges.commit);
 
-      setPillState(els.lblDeliver, spec.edges.deliver, !!spec.edges.deliver);
-      setPillState(els.lblAck, spec.edges.ack, !!spec.edges.ack);
+      setPillState(els.lblReq, spec.edges.req, !!spec.edges.req);
+      setPillState(els.lblRes, spec.edges.res, !!spec.edges.res);
       setPillState(els.lblEnter, spec.edges.enter, !!spec.edges.enter);
       setPillState(els.lblShip, spec.edges.ship, !!spec.edges.ship);
       setPillState(els.lblSkip, spec.edges.skip, !!spec.edges.skip);

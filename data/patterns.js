@@ -41,24 +41,24 @@ window.DESIGN_PATTERNS = [
     difficulty: '分散式實務核心',
     readTime: '約 10 分鐘互動圖解',
     summary:
-      '以「電商下單 → 倉儲出貨」為主線圖解雙寫難題，透過寫入順序 A/B 動畫演示為何會發生漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以本地 ACID 交易達成不漏發、不重複出貨的最終一致性。',
+      '以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線圖解跨系統邊界的雙寫難題，透過寫入順序 A/B 動畫演示為何會漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以本地 ACID 達成等價一次處理（文末再延伸介紹何時加入 Message Broker）。',
     path: 'patterns/outbox-inbox/index.html',
     tags: [
       'Outbox',
       'Inbox',
+      'Cross-Boundary',
       'Idempotency',
       'Atomicity',
       'Polling vs CDC',
       'PostgreSQL',
-      'Message Broker',
-      'DLQ'
+      'Message Broker'
     ],
     highlights: [
-      '寫入順序 A/B 雙動畫對照：直覺看懂「付錢沒出貨」與「沒成交卻出貨」的非原子視窗裂縫',
-      '6 情境端到端故障注入模擬器（支援 Polling / CDC 切換、專注全寬模式與 4 區 DB／Broker 即時快照）',
-      'Polling Publisher vs Transaction Log Tailing (CDC) 七維度架構比較表',
+      '寫入順序 A/B 雙動畫對照：無須先懂 Queue，直覺看懂「付錢沒出貨」與「沒成交卻出貨」的非原子視窗裂縫',
+      '6 情境端到端故障注入模擬器（支援 Polling / CDC 切換、專注全寬模式與 2 座資料庫即時表狀態）',
+      'Polling Publisher vs Transaction Log Tailing (CDC) 七維度比較，以及何時導入 Message Broker 延伸決策',
       'PostgreSQL Schema、SKIP LOCKED 短交易租約、複合主鍵 Inbox 與 6 大工程陷阱防護'
     ],
-    updatedAt: '2026-12-08'
+    updatedAt: '2026-12-09'
   }
 ];

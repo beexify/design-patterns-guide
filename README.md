@@ -13,7 +13,7 @@
 
 | 模式 | 中文名稱 | 分類 | 核心互動內容 | 連結 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Transactional Outbox & Inbox** | 發件箱與收件箱模式 | 分散式交易與一致性 | 以「電商下單 → 倉儲出貨」貫穿全頁：寫入順序 A/B 動畫對照、6 情境故障注入模擬器（支援 Polling / CDC 切換與專注全寬）、PostgreSQL Schema 與 6 大工程陷阱防禦 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
+| **Transactional Outbox & Inbox** | 發件箱與收件箱模式 | 分散式交易與一致性 | 以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線貫穿全頁（文末延伸何時導入 Message Broker）：寫入順序 A/B 動畫對照、6 情境故障注入模擬器（支援 Polling / CDC 切換與專注全寬）、PostgreSQL Schema 與 6 大工程陷阱防禦 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
 
 ---
 
@@ -31,7 +31,8 @@ design-patterns-guide/
     └── outbox-inbox/           # 單一設計模式的獨立資料夾
         ├── index.html          # 接入 framework/v1 的模式說明頁
         ├── styles.css          # Tier 3 模擬器畫布與沙盒專用樣式（讀取 --ka-* Token）
-        └── simulator.js        # 動畫引擎與互動邏輯（接入 KA.createPlaybackController）
+        ├── mechanism.js        # 第 02 章 Outbox / Inbox 微觀機制互動控制器
+        └── simulator.js        # 第 01 / 03 章動畫引擎與互動邏輯（接入 KA.createPlaybackController）
 ```
 
 ---
