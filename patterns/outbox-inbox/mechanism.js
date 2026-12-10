@@ -247,13 +247,13 @@
     {
       step: 2,
       tone: 'accent',
-      status: '2. 唯一鍵搶佔：在 Shipping TX 內先寫入 inbox_messages 主鍵，辨識是否已處理過。',
+      status: '2. 唯一鍵佔位（Claim）：在 Shipping TX 內先寫入 inbox_messages 主鍵，辨識是否已處理過。',
       texts: {
         'oi-ib-caller-sub': '等待 200 OK',
         'oi-ib-caller-tag': '含可能重試',
         'oi-ib-svc-status': '開啟 Local TX',
         'oi-ib-tx-badge': 'ACTIVE TX',
-        'oi-ib-inbox-val': 'INSERT 搶佔唯一鍵',
+        'oi-ib-inbox-val': 'INSERT 主鍵去重',
         'oi-ib-ship-val': '等待檢查結果',
         'oi-ib-ship-cnt': '×0',
         'oi-ib-skip-cnt': '待機'

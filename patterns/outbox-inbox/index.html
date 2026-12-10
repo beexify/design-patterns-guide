@@ -30,14 +30,14 @@
           <span class="ka-tag ka-tag--info">At-Least-Once + Idempotency</span>
         </div>
         <h1>Transactional Outbox &amp; Inbox</h1>
-        <div class="ka-hero__subtitle">跨獨立服務邊界的可靠交接：以「電商下單 → 呼叫出貨服務 API」拆解雙寫難題與等效一次處理（Effectively-Once）</div>
+        <div class="ka-hero__subtitle">跨獨立服務邊界的可靠交接：以「電商下單 → 呼叫出貨服務 API」拆解雙寫難題與 Effectively-Once（等效只執行一次）</div>
         <p class="ka-lead">
-          想像一個常見的電商場景：顧客在<strong>訂單服務（Order Service）</strong>完成結帳付款（訂單 <code>ORD-101</code>），系統必須同時把付款狀態寫進訂單資料庫 <code>Order DB</code>，並呼叫下游<strong>出貨服務（Shipping Service）</strong>的 HTTP API（<code>POST /shipments</code>）通知打包寄貨。由於兩者是彼此獨立的系統，中間天然不存在低成本的統一原子提交點——這正是跨邊界「雙寫難題」的根源，<strong>無論中間有沒有 Message Queue 都會發生</strong>。本頁先以「直連服務 API」主線貫穿動畫、模擬器與 SQL 實作，帶你看懂 Outbox 與 Inbox 如何確保<strong>不漏出貨、不錯出貨、也不重複出貨</strong>，再於第 07 章說明何時需要加入 Queue。
+          想像一個常見的電商場景：顧客在<strong>訂單服務（Order Service）</strong>完成結帳付款（訂單 <code>ORD-101</code>），系統必須同時把付款狀態寫進訂單資料庫 <code>Order DB</code>，並呼叫下游<strong>出貨服務（Shipping Service）</strong>的 HTTP API（<code>POST /shipments</code>）通知打包寄貨。由於兩者是彼此獨立的系統，中間天然不存在低成本的統一原子提交點——這正是跨邊界「雙寫難題」的根源，<strong>無論中間有沒有 Message Queue 都會發生</strong>。本頁先以「直連服務 API」主線貫穿動畫、模擬器與 SQL 實作，帶你看懂 Outbox 與 Inbox 如何確保<strong>不漏出貨、不誤出貨、也不重複出貨</strong>，再於第 07 章說明何時需要加入 Queue。
         </p>
 
         <div class="ka-formula oi-hero-formula">
-          <span class="ka-formula__label">核心不變量</span>
-          <span>不漏出貨、不錯出貨、不重複出貨 ＝ Outbox（Order DB 單一資料庫 ACID → 不誤發、At-Least-Once 不漏發）＋ Inbox（Shipping DB 單一資料庫 ACID 唯一鍵去重 → 不重做）</span>
+          <span class="ka-formula__label">核心保證（Invariant）</span>
+          <span>不漏出貨、不誤出貨、不重複出貨 ＝ Outbox（Order DB 單一資料庫 ACID → 不誤發、At-Least-Once 不漏發）＋ Inbox（Shipping DB 單一資料庫 ACID 唯一鍵去重 → 不重做）</span>
         </div>
 
         <div class="ka-hero__actions">
@@ -58,7 +58,7 @@
           <li><a class="ka-toc__link" href="#sec-implementation">05 Schema 與原子實作</a></li>
           <li><a class="ka-toc__link" href="#sec-pitfalls">06 工程陷阱與邊界防禦</a></li>
           <li><a class="ka-toc__link" href="#sec-broker-extension">07 延伸架構：何時加入 Queue？</a></li>
-          <li><a class="ka-toc__link" href="#sec-mapping">08 應用場景與選型決策</a></li>
+          <li><a class="ka-toc__link" href="#sec-mapping">08 應用情境與選型決策</a></li>
         </ul>
       </aside>
 
@@ -71,7 +71,7 @@
             <span class="ka-eyebrow">01 / First Principles</span>
             <h2 id="heading-dual-write">雙寫難題的結構本質</h2>
             <p>
-              雙寫問題不是偶發 Bug，而是源自一個結構現實：當<strong>訂單服務（Order Service）</strong>收到顧客對 <code>ORD-101</code> 的付款後，它必須對「訂單資料庫 <code>Order DB</code>」與「外部<strong>出貨服務 API</strong>（<code>POST /shipments</code>）」做兩次各自獨立的操作。只要沒有 Outbox，無論先寫哪一邊，兩步之間都會存在無法消除的<strong>非原子視窗（Non-Atomic Window）</strong>。
+              雙寫問題不是偶發 Bug，而是源自一個結構現實：當<strong>訂單服務（Order Service）</strong>收到顧客對 <code>ORD-101</code> 的付款後，它必須對「訂單資料庫 <code>Order DB</code>」與「外部<strong>出貨服務 API</strong>（<code>POST /shipments</code>）」做兩次各自獨立的操作。只要沒有 Outbox，無論先寫哪一邊，兩步之間都會存在無法消除的<strong>Non-Atomic Window（非原子空窗期）</strong>。
             </p>
           </div>
 
@@ -99,7 +99,7 @@
                 <div class="oi-dw-canvas-wrap">
                   <canvas
                     id="oi-dw-canvas-a"
-                    aria-label="寫入順序 A 動畫：先提交 Order DB，非原子視窗中斷導致漏呼叫出貨服務 API"
+                    aria-label="寫入順序 A 動畫：先提交 Order DB，非原子空窗期中斷導致漏呼叫出貨服務 API"
                   ></canvas>
                 </div>
                 <div class="oi-dw-caption" id="oi-dw-caption-a" aria-live="polite">
@@ -119,7 +119,7 @@
             <article class="ka-card oi-dw-card" id="oi-dw-card-b">
               <div class="oi-card-head">
                 <h3>寫入順序 B：先呼叫出貨服務 API，再寫 Order DB</h3>
-                <span class="ka-tag ka-tag--danger">幽靈請求（沒成交卻出貨）</span>
+                <span class="ka-tag ka-tag--danger">Phantom Request（沒成交卻出貨）</span>
               </div>
               <div class="oi-dw-stage">
                 <div class="oi-dw-controls">
@@ -139,7 +139,7 @@
                 <div class="oi-dw-canvas-wrap">
                   <canvas
                     id="oi-dw-canvas-b"
-                    aria-label="寫入順序 B 動畫：先呼叫出貨服務 API，Order DB 寫入失敗導致幽靈出貨"
+                    aria-label="寫入順序 B 動畫：先呼叫出貨服務 API，Order DB 寫入失敗導致誤出貨（Phantom Request）"
                   ></canvas>
                 </div>
                 <div class="oi-dw-caption" id="oi-dw-caption-b" aria-live="polite">
@@ -147,7 +147,7 @@
                 </div>
               </div>
               <p class="oi-muted-copy">
-                一旦 <code>POST /shipments</code> 呼叫成功並回傳 <code>200 OK</code>，下游的<strong>出貨服務</strong>就已經開單安排寄貨，再也收不回來了。若緊接著寫入 <code>Order DB</code> 時因服務當機、網路斷線、鎖定逾時（Lock Timeout）或條件檢查失敗而<strong>寫入失敗</strong>，訂單仍維持未成交（<code>PENDING</code>），倉庫卻會依這筆「幽靈請求」把商品寄出去。
+                一旦 <code>POST /shipments</code> 呼叫成功並回傳 <code>200 OK</code>，下游的<strong>出貨服務</strong>就已經開單安排寄貨，再也收不回來了。若緊接著寫入 <code>Order DB</code> 時因服務當機、網路斷線、鎖定逾時（Lock Timeout）、約束檢查失敗或樂觀鎖版本衝突而<strong>寫入失敗</strong>，訂單仍維持未成交（<code>PENDING</code>），倉庫卻會依這筆「幽靈請求（Phantom Request）」把商品寄出去。
               </p>
               <div class="oi-dw-footer">
                 <a class="ka-btn ka-btn--sm oi-dw-jump" href="#sec-simulator" data-oi-jump-scenario="1">
@@ -161,7 +161,7 @@
             <div class="ka-callout__title">常見迷思：把呼叫出貨服務 API（POST /shipments）寫進 Order DB 的 BEGIN ... COMMIT 裡面就能保證原子性？</div>
             <p>
               將外部 HTTP / RPC 呼叫放進資料庫交易區塊內，並不會讓 <code>Order DB</code> 與<strong>出貨服務</strong>共用同一個提交點，反而同時帶來兩個風險：
-              第一，即使 <code>POST /shipments</code> 成功回傳 <code>200 OK</code>，後續 <code>Order DB</code> 執行 <code>COMMIT</code> 仍可能因交易衝突、延遲約束檢查失敗或連線中斷而 Rollback，已觸發的出貨作業依舊無法撤回（仍是沒成交卻出貨）；
+              第一，即使 <code>POST /shipments</code> 成功回傳 <code>200 OK</code>，後續 <code>Order DB</code> 執行 <code>COMMIT</code> 仍可能因交易衝突、COMMIT 階段的延遲約束（Deferred Constraint）檢查失敗或連線中斷而 Rollback，已觸發的出貨作業依舊無法撤回（仍是沒成交卻出貨）；
               第二，一旦下游 API 遇到網路延遲或逾時，長耗時的網路 I/O 會持續佔住訂單資料表的 Row Lock（資料列鎖定）與連線池，拖垮整個結帳服務。
             </p>
           </div>
@@ -179,10 +179,10 @@
             <div class="ka-metric">
               <div class="ka-metric__label">跨系統分散式原子提交</div>
               <div class="ka-metric__value">無低成本解</div>
-              <div class="ka-metric__sub">2PC / 分散式鎖強耦合雙方可用性，且多數外部服務與 API 不支援</div>
+              <div class="ka-metric__sub">2PC（XA 兩階段提交）強耦合雙方可用性與鎖定資源、延遲代價高，且多數外部服務與 HTTP API 根本不支援</div>
             </div>
             <div class="ka-metric">
-              <div class="ka-metric__label">生產端（訂單服務）目標</div>
+              <div class="ka-metric__label">發送端（訂單服務）目標</div>
               <div class="ka-metric__value">At-Least-Once</div>
               <div class="ka-metric__sub">允許逾時重試，但絕不遺漏任何已付款訂單（Outbox）</div>
             </div>
@@ -306,10 +306,10 @@
 
                       <!-- Step 4 At-Least-Once Note -->
                       <g id="oi-ob-retry-note" class="oi-svg-note">
-                        <rect class="oi-svg-note-box" x="282" y="80" width="108" height="54" rx="7" />
-                        <text class="oi-svg-note-title" x="336" y="95" text-anchor="middle" dominant-baseline="central">⚡ 回寫前中斷？</text>
-                        <text class="oi-svg-note-sub" x="336" y="110" text-anchor="middle" dominant-baseline="central">重啟安全重試</text>
-                        <text class="oi-svg-note-emph" x="336" y="124" text-anchor="middle" dominant-baseline="central">→ At-Least-Once</text>
+                        <rect class="oi-svg-note-box" x="276" y="80" width="116" height="54" rx="7" />
+                        <text class="oi-svg-note-title" x="334" y="95" text-anchor="middle" dominant-baseline="central">⚡ 更新進度前中斷？</text>
+                        <text class="oi-svg-note-sub" x="334" y="110" text-anchor="middle" dominant-baseline="central">重啟安全重試</text>
+                        <text class="oi-svg-note-emph" x="334" y="124" text-anchor="middle" dominant-baseline="central">→ At-Least-Once</text>
                       </g>
 
                       <!-- Dynamic Edge Label Pills -->
@@ -361,14 +361,14 @@
                       <span class="oi-flow-num">2</span>
                       <div>
                         <strong>成敗完全綁定</strong>
-                        <p>由於 <code>orders</code> 與 <code>outbox_messages</code> 共用同一個 <code>Order DB</code> 提交點，訂單付款與待發出貨通知要麼同時成立、要麼同時 Rollback，徹底封死漏出貨與幽靈出貨的裂縫。</p>
+                        <p>由於 <code>orders</code> 與 <code>outbox_messages</code> 共用同一個 <code>Order DB</code> 提交點，訂單付款與待發出貨通知要嘛同時成立、要嘛同時 Rollback，徹底封死漏出貨與幽靈出貨的裂縫。</p>
                       </div>
                     </li>
                     <li class="oi-flow-step" data-mech-step="3" role="button" tabindex="0" aria-pressed="false">
                       <span class="oi-flow-num">3</span>
                       <div>
                         <strong>非同步呼叫下游服務 API</strong>
-                        <p>獨立的 <code>Outbox Relay</code> 只看得到已提交（Committed）的紀錄，透過輪詢或讀取交易日誌，呼叫<strong>出貨服務</strong>的 <code>POST /shipments</code>（附帶 <code>evt-001</code>）。</p>
+                        <p>獨立的 <code>Outbox Relay</code> 只看得到已提交（Committed）的紀錄，透過輪詢或讀取 Transaction Log，呼叫<strong>出貨服務</strong>的 <code>POST /shipments</code>（附帶 <code>evt-001</code>）。</p>
                       </div>
                     </li>
                     <li class="oi-flow-step" data-mech-step="4" role="button" tabindex="0" aria-pressed="false">
@@ -393,7 +393,7 @@
                 <div class="oi-mech-stage" id="oi-mech-stage-inbox" data-mech-card="inbox">
                   <div class="oi-mech-steps" role="tablist" aria-label="Transactional Inbox 機制步驟">
                     <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" role="tab" aria-selected="true">1. 收請求</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="2" role="tab" aria-selected="false">2. PK 搶佔</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="2" role="tab" aria-selected="false">2. PK 去重寫入</button>
                     <button type="button" class="oi-mech-step-btn" data-mech-step="3" role="tab" aria-selected="false">3. 開單/去重</button>
                     <button type="button" class="oi-mech-step-btn" data-mech-step="4" role="tab" aria-selected="false">4. 回 200 OK</button>
                   </div>
@@ -404,7 +404,7 @@
                       id="oi-mech-svg-inbox"
                       viewBox="0 0 460 250"
                       role="img"
-                      aria-label="Transactional Inbox 機制示意圖：唯一鍵搶佔、條件開單與重複略過（Bypass）、提交後回傳 HTTP 200 OK"
+                      aria-label="Transactional Inbox 機制示意圖：唯一鍵佔位（Claim）、條件開單與重複略過（Bypass）、提交後回傳 HTTP 200 OK"
                     >
                       <defs>
                         <marker id="oi-ib-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
@@ -533,7 +533,7 @@
                     <li class="oi-flow-step" data-mech-step="2" role="button" tabindex="0" aria-pressed="false">
                       <span class="oi-flow-num">2</span>
                       <div>
-                        <strong>Local Transaction 內唯一鍵搶佔</strong>
+                        <strong>Local Transaction 內唯一鍵佔位（Claim）</strong>
                         <p>開啟 <code>Shipping DB</code> 的 Local Transaction（<code>Shipping TX</code>），嘗試將 <code>('shipping.dispatcher', evt-001)</code> 寫入受主鍵約束的 <code>inbox_messages</code> 去重表。</p>
                       </div>
                     </li>
@@ -561,7 +561,7 @@
             <div class="ka-callout__title">Inbox 的兩種實作型態：Inline Deduplication vs Staged Inbox</div>
             <p>
               <strong>Inline Deduplication（同步去重處理）</strong>：在同一個 <code>Shipping TX</code> 內完成寫入 <code>inbox_messages</code> 與開立 <code>shipments</code> 後再回傳 <code>HTTP 200 OK</code>，架構最精簡且 End-to-End 延遲最低。<br />
-              <strong>Staged Inbox（本表暫存＋背景 Worker 模式）</strong>：收到 <code>POST /shipments</code> 時先將請求內容以 <code>status = 'PENDING'</code> 寫入 <code>inbox_messages</code> 並立刻回傳 <code>202 Accepted</code>（或 <code>200 OK</code>）釋放上游連線，再由<strong>出貨服務</strong>內部的背景 Worker 領取揀貨排程並於同一個 Local Transaction 內標記 <code>PROCESSED</code>——不用額外架設 Message Queue 也能實現流量整形與慢速作業隔離。
+              <strong>Staged Inbox（Inbox 表暫存＋背景 Worker 模式）</strong>：收到 <code>POST /shipments</code> 時先將請求內容以 <code>status = 'PENDING'</code> 寫入 <code>inbox_messages</code> 並立刻回傳 <code>202 Accepted</code>（或 <code>200 OK</code>）釋放上游連線，再由<strong>出貨服務</strong>內部的背景 Worker 領取 <code>PENDING</code> 紀錄，於同一個 Local Transaction 內完成<strong>建立出貨單（寫入 <code>shipments</code>）並標記 <code>PROCESSED</code></strong>——不用額外架設 Message Queue 也能達成流量緩衝（Load Leveling）與慢速作業隔離。
             </p>
           </div>
         </section>
@@ -585,7 +585,7 @@
               <div class="oi-scenario-picker">
                 <button type="button" class="ka-btn ka-btn--sm oi-icon-btn" id="oi-scenario-prev" aria-label="上一個情境" title="上一個情境">‹</button>
                 <select class="ka-select oi-scenario-select" id="oi-scenario-select" aria-label="選擇模擬演練情境">
-                  <option value="0">❌ 反例 01：先寫 Order DB 後呼叫 Shipping API（視窗中斷 → 付錢沒出貨）</option>
+                  <option value="0">❌ 反例 01：先寫 Order DB 後呼叫 Shipping API（空窗期中斷 → 付錢沒出貨）</option>
                   <option value="1">❌ 反例 02：先呼叫 Shipping API 後寫 Order DB（寫入失敗 → 沒成交卻出貨）</option>
                   <option value="2">✅ 正確 03：Outbox + Inbox 標準流程（下單到出貨一致）</option>
                   <option value="3">⚡ 故障注入 04：收到 200 OK 後、Relay 更新進度前中斷（Inbox 擋下重試）</option>
@@ -713,12 +713,12 @@
 
               <div class="oi-inspector" id="oi-inspector">
                 <div class="oi-inspector__head">
-                  <div class="oi-inspector__tabs" id="oi-inspector-tabs" role="tablist" aria-label="步驟說明與執行日誌切換">
+                  <div class="oi-inspector__tabs" id="oi-inspector-tabs" role="tablist" aria-label="步驟說明與執行紀錄切換">
                     <button type="button" class="oi-inspector__tab is-active" role="tab" aria-selected="true" aria-controls="oi-panel-narrative" data-oi-inspector-tab="narrative">
                       步驟解析 <span class="oi-inspector__badge" id="oi-nar-step">0/4</span>
                     </button>
                     <button type="button" class="oi-inspector__tab" role="tab" aria-selected="false" aria-controls="oi-panel-log" data-oi-inspector-tab="log">
-                      執行日誌 <span class="oi-inspector__badge" id="oi-log-count">1</span>
+                      執行紀錄 <span class="oi-inspector__badge" id="oi-log-count">1</span>
                     </button>
                   </div>
                   <span class="oi-inspector__focus-label">步驟解析 <span class="oi-inspector__badge" id="oi-nar-step-focus">STEP 0 / 4</span></span>
@@ -735,7 +735,7 @@
 
                 <div class="oi-inspector__panel oi-inspector__panel--log" id="oi-panel-log" role="tabpanel" hidden>
                   <div class="oi-log-subhead">
-                    <span>執行軌跡日誌</span>
+                    <span>執行紀錄（Trace Log）</span>
                     <span class="oi-log-subhead__hint">點擊步驟可跳轉</span>
                   </div>
                   <div class="ka-log oi-log" id="oi-log" aria-live="polite"></div>
@@ -753,7 +753,7 @@
             <span class="ka-eyebrow">04 / Relay Strategies</span>
             <h2 id="heading-relay">Outbox Relay 投遞策略：Polling vs CDC</h2>
             <p>
-              <code>outbox_messages</code> 本身只是 <code>Order DB</code> 內的一張表，真正把已付款通知呼叫到下游服務 API（例如 <code>POST /shipments</code>）的執行者是 <code>Outbox Relay</code>。實務上有兩種主流擷取路線，各自在延遲、Order DB 負載與維運複雜度之間取捨。
+              <code>outbox_messages</code> 本身只是 <code>Order DB</code> 內的一張表，真正負責把已付款通知送到下游服務 API（呼叫 <code>POST /shipments</code>）的執行者是 <code>Outbox Relay</code>。實務上有兩種主流擷取路線，各自在延遲、Order DB 負載與維運複雜度之間取捨。
             </p>
           </div>
 
@@ -764,25 +764,25 @@
                 <span class="ka-tag ka-tag--accent">低基礎設施門檻</span>
               </div>
               <p class="oi-muted-copy">
-                由獨立背景 Worker（Process）週期性查詢 <code>outbox_messages</code> 中待處理的紀錄，多 Instance 部署時配合 <code>FOR UPDATE SKIP LOCKED</code> 分攤批次領取，呼叫下游服務 API 收到 <code>200 OK</code> 後再更新 <code>status = 'SENT'</code>。
+                由獨立背景 Worker（Process）週期性查詢 <code>outbox_messages</code> 中待處理的紀錄，多 Instance 部署時配合 <code>FOR UPDATE SKIP LOCKED</code> 分攤並批次領取，呼叫下游服務 API 收到 <code>HTTP 2xx</code>（如 <code>200 OK</code>）後再更新 <code>status = 'SENT'</code>。
               </p>
               <ul class="oi-list">
-                <li><strong>優點：</strong>不依賴特定資料庫 log 解析權限或外部 CDC 叢集，跨資料庫引擎（PostgreSQL / MySQL / SQL Server）語意一致、好除錯。</li>
+                <li><strong>優點：</strong>不依賴特定資料庫 Transaction Log 解析權限或外部 CDC 叢集，跨資料庫引擎（PostgreSQL / MySQL / SQL Server）語意一致、好除錯。</li>
                 <li><strong>代價：</strong>存在輪詢間隔造成的出貨觸發輪詢延遲（Polling Latency），且高頻查詢與 <code>UPDATE</code> 會為 <code>Order DB</code> 主資料庫（Primary DB）帶來額外的 IOPS 與索引維護壓力。</li>
               </ul>
             </article>
 
             <article class="ka-card">
               <div class="oi-card-head">
-                <h3>Transaction Log Tailing（CDC 邏輯日誌追蹤）</h3>
-                <span class="ka-tag ka-tag--info">低延遲高吞吐量</span>
+                <h3>Transaction Log Tailing（CDC Log 追蹤）</h3>
+                <span class="ka-tag ka-tag--info">低延遲・高 Throughput</span>
               </div>
               <p class="oi-muted-copy">
-                透過 CDC 元件（如 Debezium Server）直接訂閱 <code>Order DB</code> 的 PostgreSQL WAL 邏輯複製或 MySQL Binlog，捕捉 <code>outbox_messages</code> 的 <code>INSERT</code> 新增紀錄並即時呼叫下游 API（若採 Event Bus 架構亦可轉送至 Broker），不對 <code>outbox_messages</code> 資料表發起輪詢查詢。
+                透過 CDC 元件（如 Debezium Server）直接訂閱 <code>Order DB</code> 的 PostgreSQL Logical Replication（WAL 邏輯複製）或 MySQL Binlog，捕捉 <code>outbox_messages</code> 的 <code>INSERT</code> 新增紀錄並即時呼叫下游 API（若採 Event Bus 架構亦可轉送至 Broker），不對 <code>outbox_messages</code> 資料表發起輪詢查詢。
               </p>
               <ul class="oi-list">
-                <li><strong>優點：</strong>End-to-End 延遲通常低於數十毫秒，幾乎零主資料庫查詢掃描負載，且天然遵循交易提交順序。</li>
-                <li><strong>代價：</strong>需維運 CDC 基礎設施並密切監控 Replication Slot 保留水位；若下游故障導致 Offset 停滯，WAL 磁碟可能迅速膨脹。</li>
+                <li><strong>優點：</strong>End-to-End 延遲通常低於數十毫秒，幾乎零主資料庫查詢掃描負載，且擷取端天然遵循交易提交順序（Commit LSN）。</li>
+                <li><strong>代價：</strong>需維運 CDC 基礎設施並密切監控 Replication Slot 保留水位；若下游故障導致 Offset 停滯，WAL 佔用的磁碟空間可能迅速膨脹。</li>
               </ul>
             </article>
           </div>
@@ -805,7 +805,7 @@
                 <tr>
                   <td><strong>主資料庫額外負載</strong></td>
                   <td>需定期執行 <code>SELECT</code> 與狀態 <code>UPDATE</code>（靠 Partial Index 降載）</td>
-                  <td>僅循序讀取 PostgreSQL WAL 邏輯複製／MySQL Binlog，不掃描資料表頁面</td>
+                  <td>僅循序讀取 PostgreSQL Logical Replication（WAL）／MySQL Binlog，不掃描資料表本身（Heap / Table Pages）</td>
                 </tr>
                 <tr>
                   <td><strong>基礎設施複雜度</strong></td>
@@ -813,24 +813,24 @@
                   <td>中高，需部署 CDC Connector 叢集與管理 Offset / Schema 變更</td>
                 </tr>
                 <tr>
-                  <td><strong>多 Instance 並行控制（Concurrency）</strong></td>
+                  <td><strong>多 Instance 併發控制（Concurrency）</strong></td>
                   <td>透過資料庫 <code>FOR UPDATE SKIP LOCKED</code> 原生協調</td>
                   <td>單一 Connector 讀取或依資料表／分區交由串流叢集協調</td>
                 </tr>
                 <tr>
-                  <td><strong>事件順序保真度</strong></td>
+                  <td><strong>事件順序保證（Ordering Guarantee）</strong></td>
                   <td>需明確以 <code>order_id</code> 序列化派發，或攜帶單調遞增版本號（<code>version</code>）於接收端把關</td>
-                  <td>天然貼合 WAL 提交順序（Commit LSN Sequence）</td>
+                  <td>擷取端天然貼合 WAL 提交順序（Commit LSN）；端對端送達順序仍需搭配同 <code>order_id</code> 序列化派發</td>
                 </tr>
                 <tr>
                   <td><strong>資料庫引擎耦合</strong></td>
                   <td>跨 SQL 引擎可移植性高</td>
-                  <td>強依賴引擎專屬邏輯複製協定（PostgreSQL WAL / MySQL Binlog / CDC Table）</td>
+                  <td>強依賴引擎專屬邏輯複製協定（PostgreSQL Logical Replication (WAL) / MySQL Binlog / SQL Server CDC）</td>
                 </tr>
                 <tr>
                   <td><strong>最佳採用時機</strong></td>
-                  <td>團隊尚未維運 CDC 平台、訂單吞吐量中低且可接受百毫秒延遲</td>
-                  <td>大型促銷高吞吐量訂單、追求即時出貨通知、或已建置串流管線</td>
+                  <td>團隊尚未維運 CDC 平台、訂單流量中低（低～中 Throughput）且可接受百毫秒延遲</td>
+                  <td>大型促銷高流量（高 Throughput）訂單、追求即時出貨通知、或已建置串流管線</td>
                 </tr>
               </tbody>
             </table>
@@ -839,7 +839,7 @@
           <div class="ka-callout ka-callout--info oi-mt-md">
             <div class="ka-callout__title">關鍵提醒：改用 CDC 就能省略出貨服務的 Inbox 嗎？</div>
             <p>
-              <strong>不能。</strong>CDC Worker 同樣夾在「呼叫 <code>POST /shipments</code>（收到 <code>200 OK</code>）」與「保存自身讀取進度（Offset Commit）」兩個獨立操作之間。當 Worker 在對方已開單後、提交自身 Offset 前發生重啟、連線中斷或資料庫主備切換（Failover），復原後必會重新讀取該段 WAL 並再度呼叫同一筆 <code>evt-001</code>。因此無論 Relay 採 Polling 或 CDC，發送端提供給下游的永遠是 <strong>At-Least-Once</strong>，<strong>出貨服務</strong>依然必須依賴 <code>Inbox</code> 唯一鍵防線避免重複寄貨。
+              <strong>不能。</strong>CDC Worker 同樣夾在「呼叫 <code>POST /shipments</code>（收到 <code>200 OK</code>）」與「保存自身讀取進度（Offset Commit）」兩個獨立操作之間。當 Worker 在對方已開單後、提交自身 Offset 前發生重啟、連線中斷或資料庫主從切換（Primary/Replica Failover），復原後必會重新讀取該段 WAL 並再度呼叫同一筆 <code>evt-001</code>。因此無論 Relay 採 Polling 或 CDC，發送端提供給下游的永遠是 <strong>At-Least-Once</strong>，<strong>出貨服務</strong>依然必須依賴 <code>Inbox</code> 唯一鍵防線避免重複寄貨。
             </p>
           </div>
         </section>
@@ -852,14 +852,14 @@
             <span class="ka-eyebrow">05 / Reference Implementation</span>
             <h2 id="heading-implementation">資料表 Schema 與原子實作參考</h2>
             <p>
-              以下 PostgreSQL 參考實作延續本頁的「電商下單 → 呼叫出貨服務 API」情境（<code>orders</code>、<code>outbox_messages</code>、<code>inbox_messages</code>、<code>shipments</code>），涵蓋索引最佳化、短交易租約與複合主鍵去重交易。
+              以下 PostgreSQL 參考實作延續本頁的「電商下單 → 呼叫出貨服務 API」情境（<code>orders</code>、<code>outbox_messages</code>、<code>inbox_messages</code>、<code>shipments</code>），涵蓋索引最佳化、短交易 Lease（鎖定租約）與複合主鍵去重交易。
             </p>
           </div>
 
           <div class="ka-card">
             <div class="ka-tabs" data-ka-tabs role="tablist" aria-label="實作參考程式碼分頁">
               <button type="button" class="ka-tab is-active" data-ka-tab="impl-outbox" aria-controls="panel-impl-outbox" role="tab">1. Order DB · Outbox Schema 與原子寫入</button>
-              <button type="button" class="ka-tab" data-ka-tab="impl-relay" aria-controls="panel-impl-relay" role="tab">2. Relay · SKIP LOCKED 與短交易租約</button>
+              <button type="button" class="ka-tab" data-ka-tab="impl-relay" aria-controls="panel-impl-relay" role="tab">2. Relay · SKIP LOCKED 與短交易 Lease</button>
               <button type="button" class="ka-tab" data-ka-tab="impl-inbox" aria-controls="panel-impl-inbox" role="tab">3. Shipping DB · Inbox 原子去重出貨</button>
               <button type="button" class="ka-tab" data-ka-tab="impl-version" aria-controls="panel-impl-version" role="tab">4. 進階對照 · 何時能用版本號替代 Inbox？</button>
             </div>
@@ -881,7 +881,7 @@
 <span class="tok-cmt">-- 2. Transactional Outbox 待發通知表</span>
 <span class="tok-kw">CREATE TABLE</span> <span class="tok-type">outbox_messages</span> (
   id              <span class="tok-type">BIGSERIAL</span> <span class="tok-kw">PRIMARY KEY</span>,
-  message_id      <span class="tok-type">UUID</span> <span class="tok-kw">NOT NULL UNIQUE</span>, <span class="tok-cmt">-- 圖解以 evt-001 簡稱，實務採 UUID</span>
+  message_id      <span class="tok-type">UUID</span> <span class="tok-kw">NOT NULL UNIQUE</span>, <span class="tok-cmt">-- 圖解以 evt-001 簡稱；實務採 UUID（若需依時間 Range Partitioning，建議改用 UUIDv7，見第 06 章陷阱 3）</span>
   order_id        <span class="tok-type">TEXT</span> <span class="tok-kw">NOT NULL</span>,
   event_type      <span class="tok-type">TEXT</span> <span class="tok-kw">NOT NULL</span>,
   payload         <span class="tok-type">JSONB</span> <span class="tok-kw">NOT NULL</span>,
@@ -893,7 +893,7 @@
   sent_at         <span class="tok-type">TIMESTAMPTZ</span>
 );
 
-<span class="tok-cmt">-- Partial Index：只索引尚未送達的紀錄，對齊查詢條件與排序鍵</span>
+<span class="tok-cmt">-- Partial Index：只索引尚未送達的紀錄，符合查詢條件與排序鍵</span>
 <span class="tok-kw">CREATE INDEX</span> idx_outbox_pending
   <span class="tok-kw">ON</span> <span class="tok-type">outbox_messages</span> (next_attempt_at, id)
   <span class="tok-kw">WHERE</span> status = <span class="tok-str">'PENDING'</span>;
@@ -914,7 +914,7 @@
     message_id, order_id, event_type, payload
   )
   <span class="tok-kw">SELECT</span>
-    <span class="tok-fn">gen_random_uuid</span>(),
+    <span class="tok-fn">gen_random_uuid</span>(), <span class="tok-cmt">-- 以 PG 內建 UUIDv4 示意；若搭配第 06 章陷阱 3 分區清理，建議改用 UUIDv7</span>
     order_id,
     <span class="tok-str">'OrderPaid'</span>,
     <span class="tok-fn">jsonb_build_object</span>(<span class="tok-str">'order_id'</span>, order_id, <span class="tok-str">'amount'</span>, amount, <span class="tok-str">'version'</span>, version)
@@ -926,12 +926,12 @@
             <div id="panel-impl-relay" hidden>
               <div class="ka-code" data-ka-copy>
                 <div class="ka-code__bar">
-                  <span class="ka-code__title">relay_polling_lease.sql — 多 Instance SKIP LOCKED 領取與短交易租約設計</span>
+                  <span class="ka-code__title">relay_polling_lease.sql — 多 Instance SKIP LOCKED 領取與短交易 Lease 設計</span>
                 </div>
                 <div class="ka-code__body"><pre><code><span class="tok-cmt">-- 原則：切勿在開啟的 Order DB 交易內等待外部網路 I/O！
--- 拆分為 [短交易 A: 領取並加租約] -&gt; [交易外: 呼叫出貨服務 API] -&gt; [短交易 B: 標記完成]</span>
+-- 拆分為 [短交易 A: 領取並設 Lease] -&gt; [交易外: 呼叫出貨服務 API] -&gt; [短交易 B: 標記完成]</span>
 
-<span class="tok-cmt">-- Step 1（短交易 A）：對齊 idx_outbox_pending 批次領取到期紀錄並設定短租約（例如 30 秒）
+<span class="tok-cmt">-- Step 1（短交易 A）：命中 idx_outbox_pending 批次領取到期紀錄並設定短 Lease（例如 30 秒）
 -- 註：多 Instance 並行 SKIP LOCKED 不保證同 order_id 順序，需依 order_id 序列化請見第 06 章陷阱 4</span>
 <span class="tok-kw">WITH</span> claimed <span class="tok-kw">AS</span> (
   <span class="tok-kw">SELECT</span> id
@@ -952,9 +952,9 @@
 <span class="tok-cmt">-- Step 2（DB 交易之外）：直接呼叫下游服務 API，並將 message_id 作為 Idempotency-Key
 -- POST https://shipping-svc/shipments  (Header: Idempotency-Key: row.message_id)
 -- Body: { messageId: row.message_id, orderId: row.order_id, type: row.event_type, data: row.payload }
--- （若第 07 章所述的多消費者情境導入 Message Broker，僅需把此行換成 broker.publish(...)）</span>
+-- （若第 07 章所述的多下游廣播情境導入 Message Broker，僅需把此行換成 broker.publish(...)）</span>
 
-<span class="tok-cmt">-- Step 3a（短交易 B - 收到 200 OK）：加上 status = 'PENDING' 防護後標記為 SENT</span>
+<span class="tok-cmt">-- Step 3a（短交易 B - 收到 HTTP 2xx，如 200 OK / 201 / 202）：加上 status = 'PENDING' 防護後標記為 SENT</span>
 <span class="tok-kw">UPDATE</span> <span class="tok-type">outbox_messages</span>
    <span class="tok-kw">SET</span> status       = <span class="tok-str">'SENT'</span>,
        locked_until = <span class="tok-kw">NULL</span>,
@@ -962,8 +962,8 @@
  <span class="tok-kw">WHERE</span> id = $1
    <span class="tok-kw">AND</span> status = <span class="tok-str">'PENDING'</span>;
 
-<span class="tok-cmt">-- Step 3b（短交易 B - 逾時／5xx 可重試錯誤）：Exponential Backoff 或達上限移入 DEAD_LETTER
--- 註：AND status = 'PENDING'（嚴謹版可加 lease_token）可避免慢 Worker 逾時把已 SENT 蓋回 PENDING</span>
+<span class="tok-cmt">-- Step 3b（短交易 B - 逾時／5xx 可重試錯誤）：Exponential Backoff（實務建議加隨機 Jitter 避免雷群效應）或達上限移入 DEAD_LETTER
+-- 註：AND status = 'PENDING' 可避免覆寫已 SENT 紀錄；嚴謹版應另加 AND lease_token = $2（Fencing Token），防止 Lease 過期的慢 Worker 蓋掉其他 Worker 進行中的 Lease 或於 Step 3c 誤標 DEAD_LETTER</span>
 <span class="tok-kw">UPDATE</span> <span class="tok-type">outbox_messages</span>
    <span class="tok-kw">SET</span> retry_count     = retry_count + <span class="tok-num">1</span>,
        locked_until    = <span class="tok-kw">NULL</span>,
@@ -999,7 +999,7 @@
 <span class="tok-cmt">-- 2. 出貨單資料表（Shipping DB）
 --    同筆訂單實務上可能拆單或補寄，order_id 不設 UNIQUE；因此更需要 Inbox 擋下重複開單</span>
 <span class="tok-kw">CREATE TABLE</span> <span class="tok-type">shipments</span> (
-  shipment_id  <span class="tok-type">UUID</span> <span class="tok-kw">PRIMARY KEY DEFAULT</span> <span class="tok-fn">gen_random_uuid</span>(),
+  shipment_id  <span class="tok-type">UUID</span> <span class="tok-kw">PRIMARY KEY DEFAULT</span> <span class="tok-fn">gen_random_uuid</span>(), <span class="tok-cmt">-- 圖解以 SHP-101 簡稱，實務採 UUID</span>
   order_id     <span class="tok-type">TEXT</span> <span class="tok-kw">NOT NULL</span>,
   status       <span class="tok-type">TEXT</span> <span class="tok-kw">NOT NULL DEFAULT</span> <span class="tok-str">'READY_TO_SHIP'</span>,
   created_at   <span class="tok-type">TIMESTAMPTZ</span> <span class="tok-kw">NOT NULL DEFAULT</span> <span class="tok-fn">NOW</span>()
@@ -1020,7 +1020,7 @@
   <span class="tok-kw">RETURNING</span> shipment_id;
 <span class="tok-kw">COMMIT</span>;
 
-<span class="tok-cmt">-- 4. 唯有確定 Shipping DB COMMIT 成功後，最後才回傳 HTTP 200 OK（若有使用 Broker 則在此回傳 ACK）
+<span class="tok-cmt">-- 4. 唯有確定 Shipping DB COMMIT 成功後，最後才回傳 HTTP 200 OK（若改採 Broker 則在此送出 ACK 或 Commit Offset）
 -- return res.status(200).json({ orderId: $2, deduplicated: rows.length === 0 });</span></code></pre></div>
               </div>
             </div>
@@ -1042,7 +1042,7 @@
  <span class="tok-kw">WHERE</span> order_read_model.version &lt; EXCLUDED.version;
 
 <span class="tok-cmt">-- 【何時此寫法足夠？】
---   1. 下游只做「絕對狀態覆蓋」（例如更新訂單查詢頁的顯示狀態或 Elasticsearch 索引）。
+--   1. 下游只做「絕對狀態覆蓋」（例如以 SQL 條件 UPSERT 更新訂單查詢表，或於 Elasticsearch 搭配 version_type=external）。
 --   2. 同時涵蓋首次新建與重試／亂序舊版請求（version &lt;= 當前版本會被 WHERE 直接擋下）。
 
 -- 【何時「不能」省略 inbox_messages？】
@@ -1061,22 +1061,22 @@
             <span class="ka-eyebrow">06 / Production Pitfalls</span>
             <h2 id="heading-pitfalls">工程陷阱與邊界防禦清單</h2>
             <p>
-              正確寫出 <code>Outbox</code> 與 <code>Inbox</code> 兩張表只是起點；在電商高並行（High Concurrency）促銷與長期運行下，最常見的事故往往來自游標空洞、異常訂單（Poison Pill）、保留期不足與外部 API 呼叫時機錯誤。
+              正確寫出 <code>Outbox</code> 與 <code>Inbox</code> 兩張表只是起點；在電商高併發（High Concurrency）促銷與長期運行下，最常見的事故往往來自游標空洞、異常訂單（Poison Pill）、保留期不足與外部 API 呼叫時機錯誤。
             </p>
           </div>
 
           <div>
             <details class="ka-accordion" open>
               <summary class="oi-pitfall-summary">
-                <span>1. 自增 ID 水位游標造成的「交易提交空洞（Commit Gap）」漏出貨</span>
+                <span>1. 自動遞增（Auto-Increment）ID 游標造成的「交易提交空洞（Commit Gap）」漏出貨</span>
                 <span class="ka-tag ka-tag--danger">高風險 · 靜默漏發</span>
               </summary>
               <div class="ka-accordion__body">
                 <p>
-                  若 Relay 使用 <code>WHERE id &gt; last_seen_id</code> 依主鍵水位前進，高並行下單時會發生致命漏發：交易 T1（<code>ORD-100</code>）先取得 <code>id = 100</code> 但尚未 <code>COMMIT</code>，交易 T2（<code>ORD-101</code>）隨後取得 <code>id = 101</code> 並搶先 <code>COMMIT</code>。此時 Relay 只看得到 <code>101</code>，便將 <code>last_seen_id</code> 推進至 <code>101</code>；當 T1 幾毫秒後終於提交，<code>ORD-100</code> 的 <code>OrderPaid</code> 將被永久跳過，造成顧客付了錢卻漏出貨。
+                  若 Relay 使用 <code>WHERE id &gt; last_seen_id</code> 依主鍵水位前進，高併發下單時會發生致命漏發：交易 T1（<code>ORD-100</code>）先取得 <code>id = 100</code> 但尚未 <code>COMMIT</code>，交易 T2（<code>ORD-101</code>）隨後取得 <code>id = 101</code> 並搶先 <code>COMMIT</code>。此時 Relay 只看得到 <code>101</code>，便將 <code>last_seen_id</code> 推進至 <code>101</code>；當 T1 幾毫秒後終於提交，<code>ORD-100</code> 的 <code>OrderPaid</code> 將被永久跳過，造成顧客付了錢卻漏出貨。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong>改用明確狀態欄位搭配 Partial Index（<code>WHERE status = 'PENDING'</code>）領取尚未發送的紀錄，或改以嚴格遵循實際提交順序（Commit LSN）的 CDC 日誌串流。
+                  <strong>防禦解法：</strong>改用明確狀態欄位搭配 Partial Index（<code>WHERE status = 'PENDING'</code>）領取尚未發送的紀錄，或改以嚴格遵循實際提交順序（Commit LSN）的 CDC Log 串流。
                 </p>
               </div>
             </details>
@@ -1091,7 +1091,7 @@
                   若單筆異常訂單的 <code>outbox_messages</code> 因格式損毀或下游服務持續回傳 <code>400 Bad Request</code>／無效參數而永久失敗，卻被永遠留在 <code>PENDING</code> 清單最前方並以固定頻率重試，會瞬間耗盡 Relay 重試額度並拖慢同批次所有正常訂單的出貨派送。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong>在 <code>outbox_messages</code> 維護 <code>retry_count</code> 與 Exponential Backoff 時間戳記（Timestamp）<code>next_attempt_at</code>，對不可重試的 <code>4xx</code> 錯誤或超過重試上限的紀錄直接轉入 <code>DEAD_LETTER</code> 狀態並觸發告警與人工／自動 Replay（重新派送）流程，使正常訂單不被單筆異常阻塞。
+                  <strong>防禦解法：</strong>在 <code>outbox_messages</code> 維護 <code>retry_count</code> 與 Exponential Backoff 時間戳記（Timestamp）<code>next_attempt_at</code>，對不可重試的 <code>4xx</code> 錯誤或超過重試上限的紀錄直接轉入 <code>DEAD_LETTER</code> 狀態並觸發警報（Alert）與人工／自動 Replay（重新派送）流程，使正常訂單不被單筆異常阻塞。
                 </p>
               </div>
             </details>
@@ -1103,10 +1103,10 @@
               </summary>
               <div class="ka-accordion__body">
                 <p>
-                  長期運行的電商系統會累積數億筆已送達或已去重紀錄，若用大量 <code>DELETE</code> 清理容易引起資料表膨脹（Bloat）與長鎖；反之若為了省空間而過早清除 <code>inbox_messages</code>，當維運 Replay（重新派送）<code>DEAD_LETTER</code> 補發紀錄（或上游補發舊事件）時，失去去重指紋的<strong>出貨服務</strong>將會為同一筆訂單再開一張出貨單。
+                  長期運行的電商系統會累積數億筆已送達或已去重紀錄，若用大量 <code>DELETE</code> 清理容易引起資料表膨脹（Bloat）與長時間鎖定（Long Lock）；反之若為了省空間而過早清除 <code>inbox_messages</code>，當維運 Replay（重新派送）<code>DEAD_LETTER</code> 補發紀錄（或上游補發舊事件）時，失去去重鍵（Deduplication Key）的<strong>出貨服務</strong>將會為同一筆訂單再開一張出貨單。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong>PostgreSQL 規定分區表的 <code>PRIMARY KEY</code>／<code>UNIQUE</code> 約束必須包含所有分區鍵，因此 <code>inbox_messages</code> 若對 <code>received_at</code> 分區將無法建立資料表（若硬將時間欄位納入主鍵，跨日／跨月邊界的重試將無法命中唯一鍵而擊穿去重）。實務建議讓 <code>message_id</code> 採用內含時間順序的 <strong>UUIDv7</strong>，並直接對 <code>message_id</code> 建立範圍分區（Range Partitioning）以兼顧全域唯一性與分區清理；刪除過期分區時，於 PostgreSQL 執行 <code>ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY</code> 後再 <code>DROP TABLE</code>（MySQL／Oracle 則對應 <code>DROP PARTITION</code>），且 <strong>Inbox 保留期必須嚴格大於「Outbox 最大重試時間 ＋ <code>DEAD_LETTER</code> 人工修復 Replay 視窗」</strong>（若有引入 Broker 亦須涵蓋其保留期）。
+                  <strong>防禦解法：</strong>PostgreSQL 規定分區表的 <code>PRIMARY KEY</code>／<code>UNIQUE</code> 約束必須包含所有分區鍵，因此 <code>inbox_messages</code> 若對 <code>received_at</code> 分區將無法建立資料表（若硬將時間欄位納入主鍵，跨日／跨月邊界的重試將無法命中唯一鍵而使去重失效（漏擋重複請求））。實務建議讓 <code>message_id</code> 採用內含時間順序的 <strong>UUIDv7</strong>，並直接對 <code>message_id</code> 建立範圍分區（Range Partitioning）以兼顧全域唯一性與分區清理；刪除過期分區時，於 PostgreSQL 執行 <code>ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY</code> 後再 <code>DROP TABLE</code>（MySQL／Oracle 則對應 <code>DROP PARTITION</code>），且 <strong>Inbox 保留期必須嚴格大於「Outbox 最大重試時間 ＋ <code>DEAD_LETTER</code> 人工修復 Replay 時間窗」</strong>（若有引入 Broker 亦須涵蓋其保留期）。
                 </p>
               </div>
             </details>
@@ -1136,7 +1136,7 @@
                   若<strong>出貨服務</strong>在執行 <code>Shipping TX</code> 的過程中同步呼叫外部第三方物流商 API 取號，當外部 API 成功呼叫而隨後的 <code>Shipping DB COMMIT</code> 失敗 Rollback 時，<code>inbox_messages</code> 並未寫入，下次上游 Relay 重試將再次向物流商重複下單派車——等於在接收端重新製造了一次雙寫問題。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong><code>Shipping TX</code> 內只操作 <code>Shipping DB</code> 本身資料表；若必須觸發外部物流商 API，可在 <code>Shipping DB</code> 串接下一段 <code>Outbox</code> 非同步呼叫，並攜帶 <code>order_id</code> 或 <code>message_id</code> 作為外部 API 的 <code>Idempotency-Key</code>。
+                  <strong>防禦解法：</strong><code>Shipping TX</code> 內只操作 <code>Shipping DB</code> 本身資料表；若必須觸發外部物流商 API，可在 <code>Shipping DB</code> 串接下一段 <code>Outbox</code> 非同步呼叫，並攜帶 <code>shipment_id</code> 或該筆 Shipping Outbox 的 <code>message_id</code> 作為外部 API 的 <code>Idempotency-Key</code>（切勿直接用 <code>order_id</code>，否則同筆訂單拆單或補寄時會撞 Key 被物流商誤擋）。
                 </p>
               </div>
             </details>
@@ -1151,7 +1151,7 @@
                   當同一個資料庫內部署了多個邏輯處理器（例如 <code>shipping.dispatcher</code> 負責開立出貨單，而 <code>notification.mailer</code> 負責寄出「已收款準備出貨」通知信）且同時接收同一則 <code>OrderPaid</code> 事件時，若 <code>inbox_messages</code> 主鍵僅設為單欄 <code>message_id</code>，先執行完的出貨處理器會把通知處理器誤擋成「已處理過」，導致顧客收不到通知信。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong>固定以複合主鍵 <code>PRIMARY KEY (consumer_id, message_id)</code> 隔離每個獨立消費者的去重紀錄。
+                  <strong>防禦解法：</strong>固定以複合主鍵 <code>PRIMARY KEY (consumer_id, message_id)</code> 隔離每個獨立接收端（Consumer）的去重紀錄。
                 </p>
               </div>
             </details>
@@ -1212,7 +1212,7 @@
               </div>
               <ul class="oi-list">
                 <li><strong>適用情境：</strong>1 對 1 跨服務呼叫、串接第三方物流／金流 API 或外部 Webhook 派發。</li>
-                <li><strong>確認與重試：</strong>僅由 <code>Outbox Relay</code> 單段控制；沒收到 <code>HTTP 200 OK</code> 就重試，架構精簡且零 MQ 維運成本。</li>
+                <li><strong>確認與重試：</strong>僅由 <code>Outbox Relay</code> 單段控制；沒收到 <code>HTTP 2xx</code>（如 <code>200 OK</code>）就重試，架構精簡且零 MQ 維運成本。</li>
               </ul>
             </article>
 
@@ -1263,7 +1263,7 @@
               </div>
               <ul class="oi-list">
                 <li><strong>適用情境：</strong>1 對 N 事件廣播（下單同時觸發出貨、入點數、開電子發票）、大型促銷吸收尖峰流量（Load Leveling）或容許下游長時間離線緩衝。</li>
-                <li><strong>關鍵不變量：</strong><code>outbox_messages</code> 與 <code>inbox_messages</code> 資料表及核心 ACID 交易邏輯<strong>不必改寫</strong>；只需把 Relay 的投遞目標由 <code>POST API</code> 換成 <code>broker.publish()</code>，接收端外層改為 Consumer 消費並於 <code>COMMIT</code> 後送出 <code>ACK</code>。</li>
+                <li><strong>關鍵保證（Invariant）：</strong><code>outbox_messages</code> 與 <code>inbox_messages</code> 資料表及核心 ACID 交易邏輯<strong>不必改寫</strong>；只需把 Relay 的投遞目標由 <code>POST API</code> 換成 <code>broker.publish()</code>，接收端外層改為 Consumer 訂閱處理（Consume），並於 <code>COMMIT</code> 後送出 <code>ACK</code>（RabbitMQ／SQS）或 <code>Commit Offset</code>（Kafka）。</li>
               </ul>
             </article>
           </div>
@@ -1279,24 +1279,24 @@
               </thead>
               <tbody>
                 <tr>
-                  <td><strong>跨邊界跳數</strong></td>
+                  <td><strong>跨邊界段數（Hops）</strong></td>
                   <td>1 段（Order Relay ↔ 下游服務）</td>
                   <td>2 段（Order Relay ↔ Broker，Broker ↔ 各下游服務）</td>
                 </tr>
                 <tr>
                   <td><strong>成功確認訊號</strong></td>
-                  <td>下游回傳 <code>HTTP 200 OK</code></td>
-                  <td>Broker 持久化確認 ＋ 下游 Consumer 回傳 <code>ACK</code></td>
+                  <td>下游回傳 <code>HTTP 2xx</code>（如 <code>200 OK</code>／<code>202 Accepted</code>）</td>
+                  <td>Broker 持久化確認 ＋ 下游 Consumer 回傳 <code>ACK</code>／<code>Commit Offset</code></td>
                 </tr>
                 <tr>
                   <td><strong>重送發起者</strong></td>
                   <td>僅 <code>Outbox Relay</code>（逾時，或於標記 <code>SENT</code>／推進 CDC Offset 前中斷時重試）</td>
-                  <td>兩段各自重送（Relay 重發至 Broker ＋ Broker 重送至 Consumer）</td>
+                  <td>兩段各自重試（Relay 重發至 Broker ＋ Broker 重送或 Consumer 自未提交 Offset 重讀）</td>
                 </tr>
                 <tr>
-                  <td><strong>適合拓撲</strong></td>
+                  <td><strong>適用拓撲（Topology）</strong></td>
                   <td>1 對 1 服務串接、第三方 API / Webhook 派送</td>
-                  <td>1 對 N Fan-out 廣播、非同步流量緩衝與下游獨立水平擴展（Scaling）</td>
+                  <td>1 對 N Fan-out 廣播、非同步流量緩衝與下游獨立水平擴充（Scale-out）</td>
                 </tr>
                 <tr>
                   <td><strong>維運門檻</strong></td>
@@ -1308,7 +1308,7 @@
           </div>
 
           <div class="ka-callout ka-callout--tip oi-mt-md">
-            <div class="ka-callout__title">演進式架構建議：先從無 Queue 起步，需要廣播時再無痛接入</div>
+            <div class="ka-callout__title">漸進式（Evolutionary）架構建議：先從無 Queue 起步，需要廣播時再無痛接入</div>
             <p>
               大多數系統在初期只需要「下單後可靠通知出貨」這種 1 對 1 交接。若一開始就為了 Outbox 直接導入一套 Kafka / RabbitMQ，只是把單純的跨邊界問題複雜化；先把 <code>outbox_messages</code> 與 <code>inbox_messages</code> 建好並直連服務 API，未來業務成長到需要 1 對 N 廣播時，再把 <code>Outbox Relay</code> 的呼叫對象換成 Broker，原本的交易保證與去重表就能原封不動沿用。
             </p>
@@ -1321,7 +1321,7 @@
         <section id="sec-mapping" aria-labelledby="heading-mapping">
           <div class="ka-section-head">
             <span class="ka-eyebrow">08 / Real-World Mapping &amp; Trade-Offs</span>
-            <h2 id="heading-mapping">應用場景與架構選型決策</h2>
+            <h2 id="heading-mapping">應用情境與架構選型決策</h2>
             <p>
               前七章先用「無 Queue 直連 API」貫穿 Transactional Outbox &amp; Inbox 的核心機制，再補上「何時接入 Message Broker」。只要你的系統存在「寫入自身資料庫 ＋ 可靠通知另一個邊界」的結構，都能依需求選擇傳輸方式套用以下模型：
             </p>
@@ -1331,7 +1331,7 @@
             <table class="ka-table">
               <thead>
                 <tr>
-                  <th>實務應用場景</th>
+                  <th>實務應用情境</th>
                   <th>上游發送端（對應 Order DB）</th>
                   <th>關鍵任務／事件（對應 OrderPaid）</th>
                   <th>常見傳輸方式</th>
@@ -1351,7 +1351,7 @@
                   <td>核心／出貨服務在交易內記錄待呼叫指令</td>
                   <td><code>WebhookDispatchRequested</code></td>
                   <td>直連 HTTP API（無須 Queue）</td>
-                  <td>外部端點或閘道以 <code>Idempotency-Key</code> 去重，避免重複下單派車</td>
+                  <td>外部 API Endpoint 或 API Gateway 以 <code>Idempotency-Key</code> 去重，避免重複下單派車</td>
                 </tr>
                 <tr>
                   <td><strong>金融轉帳與多下游點數／通知</strong></td>
@@ -1384,7 +1384,7 @@
 
             <article class="ka-card">
               <div class="oi-card-head">
-                <h3>Outbox + 自然冪等</h3>
+                <h3>Outbox + Natural Idempotency（自然冪等）</h3>
                 <span class="ka-tag ka-tag--warn">精簡組合</span>
               </div>
               <p class="oi-muted-copy">
@@ -1398,7 +1398,7 @@
                 <span class="ka-tag">避免過度設計</span>
               </div>
               <p class="oi-muted-copy">
-                訂單與出貨紀錄本來就放在同一座單體資料庫中（直接用單一資料庫交易（Local Transaction）即可），或是可容忍極少數遺漏與重複的純事件追蹤（Tracking）與遙測資料收集。
+                訂單與出貨紀錄本來就放在同一座單一資料庫中（直接用單一資料庫交易（Local Transaction）即可），或是可容忍極少數遺漏與重複的純事件追蹤（Tracking）與遙測資料收集。
               </p>
             </article>
           </div>

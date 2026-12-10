@@ -13,7 +13,7 @@
 
 | 模式 | 中文名稱 | 分類 | 核心互動內容 | 連結 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Transactional Outbox & Inbox** | 交易型寄件匣與收件匣模式 | 分散式交易與一致性 | 以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線貫穿全頁（文末延伸何時導入 Message Broker）：寫入順序 A/B 動畫對照、6 情境 End-to-End 互動模擬器（支援 Polling / CDC 切換與專注全寬）、PostgreSQL Schema 與 6 大工程陷阱防禦 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
+| **Transactional Outbox & Inbox** | 跨服務可靠交接：Outbox & Inbox 模式 | 分散式交易與一致性 | 以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線貫穿全頁（文末延伸何時導入 Message Broker）：寫入順序 A/B 動畫對照、6 情境 End-to-End 互動模擬器（支援 Polling / CDC 切換與專注全寬）、PostgreSQL Schema 與 6 大工程陷阱防禦 | [進入圖解](https://beexify.github.io/design-patterns-guide/patterns/outbox-inbox/index.html) |
 
 ---
 

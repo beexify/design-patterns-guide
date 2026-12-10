@@ -36,13 +36,13 @@ window.DESIGN_PATTERNS = [
   {
     slug: 'outbox-inbox',
     title: 'Transactional Outbox & Inbox',
-    zhTitle: '交易型寄件匣與收件匣模式',
+    zhTitle: '跨服務可靠交接：Outbox & Inbox 模式',
     category: 'distributed',
     categoryLabel: '分散式交易與一致性',
     difficulty: '分散式實務核心',
     readTime: '約 10 分鐘互動圖解',
     summary:
-      '以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線圖解跨系統邊界的雙寫難題，透過寫入順序 A/B 動畫演示為何會漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以單一資料庫 ACID 達成等效一次處理（Effectively-Once）（文末再延伸介紹何時加入 Message Broker）。',
+      '以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線圖解跨系統邊界的雙寫難題，透過寫入順序 A/B 動畫演示為何會漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以單一資料庫 ACID 達成 Effectively-Once（等效只執行一次）（文末再延伸介紹何時加入 Message Broker）。',
     path: 'patterns/outbox-inbox/index.html',
     tags: [
       'Outbox',
@@ -55,10 +55,10 @@ window.DESIGN_PATTERNS = [
       'Message Broker'
     ],
     highlights: [
-      '寫入順序 A/B 雙動畫對照：無須先懂 Queue，直覺看懂「付錢沒出貨」與「沒成交卻出貨」的非原子視窗裂縫',
+      '寫入順序 A/B 雙動畫對照：無須先懂 Queue，直覺看懂「付錢沒出貨」與「沒成交卻出貨」的非原子空窗期裂縫',
       '6 情境 End-to-End 互動模擬器（涵蓋反例／標準／故障注入，支援 Polling / CDC 切換、專注全寬與即時資料表狀態）',
       'Polling Publisher vs Transaction Log Tailing (CDC) 七維度比較，以及何時導入 Message Broker 延伸決策',
-      'PostgreSQL Schema、SKIP LOCKED 短交易租約、複合主鍵 Inbox 與 6 大工程陷阱防禦'
+      'PostgreSQL Schema、SKIP LOCKED 短交易 Lease（鎖定租約）、複合主鍵 Inbox 與 6 大工程陷阱防禦'
     ],
     previewCaption: '包含 6 組架構與故障注入情境 ＋ Polling / CDC 切換',
     updatedAt: '2026-12-09'

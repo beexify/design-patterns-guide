@@ -101,7 +101,7 @@
   var SCENARIOS = [
     {
       id: 'direct-db-first',
-      title: '反例 01：先寫 Order DB 後呼叫 Shipping API（視窗中斷 → 付錢沒出貨）',
+      title: '反例 01：先寫 Order DB 後呼叫 Shipping API（空窗期中斷 → 付錢沒出貨）',
       usesRelay: false,
       usesInbox: false,
       steps: [
@@ -141,12 +141,12 @@
           })
         },
         {
-          title: 'Order DB 提交成功，進入非原子視窗',
+          title: 'Order DB 提交成功，進入非原子空窗期',
           tag: '已提交 PAID',
           tagTone: 'ok',
           narTone: 'ok',
           desc: 'Order DB 完成 COMMIT，ORD-101 正式成為 PAID（已收款）。緊接著訂單服務準備跨網路呼叫出貨服務的 POST /shipments API。',
-          impact: '在 Order DB COMMIT 與跨服務 HTTP 呼叫之間存在無法消除的非原子視窗。',
+          impact: '在 Order DB COMMIT 與跨服務 HTTP 呼叫之間存在無法消除的非原子空窗期（Non-Atomic Window）。',
           log: 'Order DB COMMIT 成功 (ORD-101 = PAID)，正準備呼叫 POST /shipments',
           activeNodes: ['svcA', 'dbA'],
           txA: false,
@@ -162,13 +162,13 @@
           })
         },
         {
-          title: '非原子視窗發生中斷，出貨 API 呼叫遺失',
+          title: '非原子空窗期發生中斷，出貨 API 呼叫遺失',
           tag: '⚡ 故障注入',
           tagTone: 'danger',
           narTone: 'danger',
           desc: '就在 Order DB 已提交付款、POST /shipments 尚未發出或抵達的瞬間，容器被終止、程式崩潰或網路中斷，出貨服務從未收到請求。',
           impact: 'Order DB 沒有任何待發出貨通知紀錄（無 Outbox），訂單服務重啟後根本不知道 ORD-101 還沒通知倉庫出貨。',
-          log: 'FAULT: 訂單服務於非原子視窗內中斷，POST /shipments (evt-001) 未送達出貨服務',
+          log: 'FAULT: 訂單服務於非原子空窗期內中斷，POST /shipments (evt-001) 未送達出貨服務',
           activeNodes: ['svcA', 'dbA'],
           faultNode: 'svcA',
           faultEdge: { from: 'svcA', to: 'svcB', label: '⚡ 呼叫前中斷', tone: 'danger' },
@@ -290,7 +290,7 @@
           tag: '⚡ 寫入失敗',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '訂單服務接著發起一筆 Order DB 寫入，嘗試將 ORD-101 更新為 PAID，卻因服務中斷、網路斷線、鎖定逾時（Lock Timeout）或條件檢查失敗而寫入失敗，訂單仍維持未成交（PENDING）。',
+          desc: '訂單服務接著發起一筆 Order DB 寫入，嘗試將 ORD-101 更新為 PAID，卻因服務中斷、網路斷線、鎖定逾時（Lock Timeout）、約束檢查失敗或樂觀鎖版本衝突而寫入失敗，訂單仍維持未成交（PENDING）。',
           impact: 'Order DB 根本沒有成功更新為 PAID，但出貨服務那邊的 SHP-101 早已持久化生效。',
           log: 'FAULT: Order DB 寫入失敗，ORD-101 維持 PENDING；Shipping DB 仍保有 SHP-101',
           activeNodes: ['svcA', 'dbA'],
@@ -359,9 +359,17 @@
           tag: 'Local ACID',
           tagTone: 'accent',
           narTone: 'ok',
-          desc: '訂單服務開啟 Order DB 的 Local Transaction（Order TX），在同一提交邊界內同時把 ORD-101 更新為 PAID，並插入 outbox_messages(evt-001, OrderPaid, PENDING) 並 COMMIT。',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? '訂單服務開啟 Order DB 的 Local Transaction（Order TX），在同一提交邊界內同時把 ORD-101 更新為 PAID，並插入 outbox_messages(evt-001, OrderPaid) 後隨交易寫入 WAL 並 COMMIT。'
+              : '訂單服務開啟 Order DB 的 Local Transaction（Order TX），在同一提交邊界內同時把 ORD-101 更新為 PAID，並插入 outbox_messages(evt-001, OrderPaid, PENDING) 並 COMMIT。';
+          },
           impact: '徹底消滅跨系統雙寫裂縫：付款狀態與待發出貨通知同生共死，未提交前外部完全不可見。',
-          log: 'Order TX COMMIT: ORD-101=PAID 與 outbox_messages(evt-001) 同步寫入 DB',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Order TX COMMIT: ORD-101=PAID 與 outbox_messages(evt-001) 同步寫入 DB 與 WAL'
+              : 'Order TX COMMIT: ORD-101=PAID 與 outbox_messages(evt-001, PENDING) 同步寫入 DB';
+          },
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'Order TX: orders+outbox', tone: 'accent' },
@@ -373,9 +381,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxRelay: 'READY'
           })
         },
@@ -412,9 +420,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'READING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'READING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'FETCHED'
           })
         },
@@ -448,9 +456,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'CALLING'
           })
         },
@@ -473,9 +481,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
@@ -502,9 +510,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'GOT_200',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
@@ -561,9 +569,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxRelay: 'DONE',
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
@@ -597,9 +605,17 @@
           tag: 'Local ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: '訂單服務在 Order TX 內同步提交 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? '訂單服務在 Order TX 內同步提交 ORD-101 = PAID 與 outbox_messages(evt-001) 並寫入 WAL。'
+              : '訂單服務在 Order TX 內同步提交 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。';
+          },
           impact: '付款狀態與待發出貨通知已安全持久化於 Order DB。',
-          log: 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001) 已寫入 WAL'
+              : 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)';
+          },
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'Order TX Commit', tone: 'accent' },
@@ -611,9 +627,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxRelay: 'READY'
           })
         },
@@ -654,9 +670,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'READING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'READING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'FETCHED'
           })
         },
@@ -682,9 +698,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'CALLING'
           })
         },
@@ -694,7 +710,7 @@
           tagTone: 'ok',
           narTone: 'ok',
           desc: '出貨服務在 Shipping TX 內原子寫入 inbox_messages(evt-001) 與出貨單 SHP-101（ship_count = 1）並完成 COMMIT。',
-          impact: 'Shipping DB 已經永久持有 SHP-101 與 evt-001 的去重指紋。',
+          impact: 'Shipping DB 已經永久持有 SHP-101 與 evt-001 的去重鍵（Deduplication Key）。',
           log: 'Shipping TX COMMIT: inbox_messages 記錄 evt-001, 開立 SHP-101, ship_count = 1',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
@@ -707,9 +723,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-ok',
             inboxPill: 'APPLIED',
@@ -744,9 +760,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'GOT_200',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
@@ -794,10 +810,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'STILL PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'STILL PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'CRASHED',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
@@ -818,13 +834,13 @@
           desc: function (relayMode) {
             return relayMode === 'cdc'
               ? 'Outbox Relay 恢復後從未提交的舊 Offset 重新讀取 WAL（Replay），再度擷取到 evt-001。'
-              : 'Outbox Relay 恢復後輪詢 Order DB（待 locked_until 租約到期），看見 evt-001 仍處於 PENDING，再度領取該筆紀錄。';
+              : 'Outbox Relay 恢復後輪詢 Order DB（待 locked_until Lease（租約）到期），看見 evt-001 仍處於 PENDING，再度領取該筆紀錄。';
           },
           impact: 'At-Least-Once 重試機制啟動，準備重新呼叫出貨服務 API。',
           log: function (relayMode) {
             return relayMode === 'cdc'
               ? 'Relay [CDC] 從未提交 Offset 重讀 WAL（Replay），再度讀出 evt-001'
-              : 'Relay [Polling] 租約到期後重讀 PENDING 紀錄 evt-001';
+              : 'Relay [Polling] Lease 到期後重讀 PENDING 紀錄 evt-001';
           },
           activeNodes: ['dbA', 'relay'],
           edge: {
@@ -842,10 +858,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 重讀中' : 'RE-READING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'RE-READING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 重讀中' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'RETRYING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
@@ -871,10 +887,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'RETRYING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
@@ -901,10 +917,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-ok',
             inboxPill: 'DEDUP HIT',
@@ -934,10 +950,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'GOT_200',
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
@@ -994,9 +1010,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxRelay: 'DONE',
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
@@ -1030,9 +1046,17 @@
           tag: 'Local ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: '訂單服務於 Order TX 同步提交 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? '訂單服務於 Order TX 同步提交 ORD-101 = PAID 與 outbox_messages(evt-001) 並寫入 WAL。'
+              : '訂單服務於 Order TX 同步提交 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。';
+          },
           impact: '訂單付款狀態與待發通知安全一致。',
-          log: 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001) 已寫入 WAL'
+              : 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)';
+          },
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'Order TX Commit', tone: 'accent' },
@@ -1044,9 +1068,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxRelay: 'READY'
           })
         },
@@ -1087,9 +1111,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'READING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'READING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'FETCHED'
           })
         },
@@ -1115,9 +1139,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'CALLING'
           })
         },
@@ -1140,9 +1164,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
@@ -1156,16 +1180,16 @@
           tag: '⚡ 200 OK 遺失',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: '就在 Shipping DB 已開出出貨單、出貨服務正要送出 HTTP 200 OK 的瞬間，網路斷線或 Instance 重啟，Relay 發生 Read Timeout。',
+          desc: '就在 Shipping DB 已開出出貨單、出貨服務正要送出 HTTP 200 OK 的瞬間，網路斷線或 Instance 重啟，Relay 遭遇 Read Timeout 或連線中斷。',
           impact: function (relayMode) {
             return relayMode === 'cdc'
-              ? '出貨服務自己的對稱雙寫視窗發生故障，Relay 遭遇 Read Timeout 後不推進自身 CDC Offset，並排程 Exponential Backoff 重試（註：僅 Relay 當機才需從舊 Offset 重讀）。'
-              : '出貨服務自己的對稱雙寫視窗發生故障，Relay 遭遇 Read Timeout 後仍存活，會將 outbox 維持 PENDING、釋放 locked_until 並排程 Exponential Backoff 重試（註：僅 Relay 當機才需等租約到期）。';
+              ? '出貨服務自己的對稱雙寫空窗期發生故障，Relay 遭遇逾時或斷線後不推進自身 CDC Offset，並排程 Exponential Backoff 重試（註：僅 Relay 當機才需從舊 Offset 重讀）。'
+              : '出貨服務自己的對稱雙寫空窗期發生故障，Relay 遭遇逾時或斷線後仍存活，會將 outbox 維持 PENDING、釋放 locked_until 並排程 Exponential Backoff 重試（註：僅 Relay 當機才需等 Lease 到期）。';
           },
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'FAULT: 回傳 200 OK 途中斷線，Relay 逾時未收到回應（不推進 CDC Offset，排程 Backoff 重試）'
-              : 'FAULT: 回傳 200 OK 途中斷線，Relay 逾時未收到回應（outbox 維持 PENDING，釋放租約並排程 Backoff 重試）';
+              ? 'FAULT: 回傳 200 OK 途中斷線，Relay 逾時／斷線未收到回應（不推進 CDC Offset，排程 Backoff 重試）'
+              : 'FAULT: 回傳 200 OK 途中斷線，Relay 逾時／斷線未收到回應（outbox 維持 PENDING，釋放 Lease 並排程 Backoff 重試）';
           },
           activeNodes: ['svcB', 'dbB', 'relay'],
           faultNode: 'svcB',
@@ -1176,10 +1200,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'STILL PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'STILL PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'TIMEOUT_RETRY',
             inboxCard: 'is-ok',
             inboxPill: 'COMMITTED',
@@ -1193,7 +1217,11 @@
           tag: '逾時重試',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: 'Outbox Relay 依 Exponential Backoff 排程重新送出完全相同的 POST /shipments (evt-001 #2) 給出貨服務。',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 依 Exponential Backoff 排程重新送出完全相同的 POST /shipments (evt-001 #2) 給出貨服務。'
+              : '待 next_attempt_at 到期後，Outbox Relay 重新領取 evt-001 並送出完全相同的 POST /shipments (evt-001 #2) 給出貨服務。';
+          },
           impact: '重複請求再次進入出貨服務，即將觸發 Shipping DB 的 Inbox 去重防護。',
           log: 'Relay 逾時重試 POST /shipments (evt-001 #2)',
           activeNodes: ['relay', 'svcB'],
@@ -1205,10 +1233,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'RETRYING',
             inboxCard: 'is-ok',
             inboxPill: 'RECORDED',
@@ -1235,10 +1263,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-ok',
             inboxPill: 'DEDUP HIT',
@@ -1264,10 +1292,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'GOT_200',
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
@@ -1320,9 +1348,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-ok',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxRelay: 'DONE',
             inboxCard: 'is-ok',
             inboxPill: 'CONSISTENT',
@@ -1358,9 +1386,17 @@
           tag: 'Local ACID',
           tagTone: 'accent',
           narTone: '',
-          desc: '訂單服務正確套用了 Transactional Outbox，原子寫入 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? '訂單服務正確套用了 Transactional Outbox，原子寫入 ORD-101 = PAID 與 outbox_messages(evt-001) 並寫入 WAL。'
+              : '訂單服務正確套用了 Transactional Outbox，原子寫入 ORD-101 = PAID 與 outbox_messages(evt-001, PENDING)。';
+          },
           impact: '訂單服務保證不漏發通知，但下游出貨服務此情境沒有建立 inbox_messages 去重防線。',
-          log: 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001) 已寫入 WAL'
+              : 'Order TX COMMIT: ORD-101=PAID, outbox_messages(evt-001, PENDING)';
+          },
           activeNodes: ['svcA', 'dbA'],
           txA: true,
           edge: { from: 'svcA', to: 'dbA', label: 'Order TX Commit', tone: 'accent' },
@@ -1372,9 +1408,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 待讀' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? 'INSERTED (WAL)' : 'PENDING'; },
             outboxRelay: 'READY',
             inboxSeen: 'DISABLED'
           })
@@ -1416,9 +1452,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'READING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'READING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 讀取中' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'FETCHED',
             inboxSeen: 'DISABLED'
           })
@@ -1441,9 +1477,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'CALLING',
             inboxSeen: 'DISABLED'
           })
@@ -1453,7 +1489,7 @@
           tag: '首次開單',
           tagTone: 'ok',
           narTone: '',
-          desc: '出貨服務新增出貨單 SHP-101（ship_count = 1）並提交 Shipping DB，但沒有同步記錄任何 evt-001 去重指紋。',
+          desc: '出貨服務新增出貨單 SHP-101（ship_count = 1）並提交 Shipping DB，但沒有同步記錄任何 evt-001 去重鍵。',
           impact: '第一次結果看起來完全正常，然而風險尚未引爆。',
           log: 'Shipping DB COMMIT: 新增 SHP-101, ship_count = 1（無 inbox_messages 紀錄）',
           activeNodes: ['svcB', 'dbB'],
@@ -1467,9 +1503,9 @@
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
             outboxCard: 'is-changed',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-warn',
             inboxPill: 'NO DEDUP',
@@ -1485,8 +1521,8 @@
           narTone: 'warn',
           desc: function (relayMode) {
             return relayMode === 'cdc'
-              ? '出貨服務在回傳 200 OK 途中連線中斷，Relay 逾時未收到確認，決定不推進 CDC Offset 並排程重新呼叫。'
-              : '出貨服務在回傳 200 OK 途中連線中斷，Relay 逾時未收到確認，決定將 outbox 保留 PENDING 並排程重新呼叫。';
+              ? '出貨服務在回傳 200 OK 途中連線中斷，Relay 逾時／斷線未收到確認，決定不推進 CDC Offset 並排程重新呼叫。'
+              : '出貨服務在回傳 200 OK 途中連線中斷，Relay 逾時／斷線未收到確認，決定將 outbox 保留 PENDING 並排程重新呼叫。';
           },
           impact: 'At-Least-Once 機制正按預期重試呼叫，壓力即將考驗沒有 Inbox 的出貨服務。',
           log: 'FAULT: 200 OK 送達前連線中斷，Relay 排程重試 POST /shipments (#2)',
@@ -1499,10 +1535,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'STILL PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'STILL PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'TIMEOUT_RETRY',
             inboxCard: 'is-warn',
             inboxPill: 'VULNERABLE',
@@ -1528,10 +1564,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'RETRYING',
             inboxCard: 'is-warn',
             inboxPill: 'NO DEDUP',
@@ -1559,10 +1595,10 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-warn',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset 未提交' : 'PENDING'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxRelay: 'WAITING_200',
             inboxCard: 'is-danger',
             inboxPill: 'DUP SHIPPED',
@@ -1572,18 +1608,14 @@
           })
         },
         {
-          title: '回傳 200 OK 後結論：只有 Outbox 不夠，必須與 Inbox 雙端協作',
-          tag: '❌ 重複出貨',
+          title: '出貨服務回傳 HTTP 200 OK（但已重複出貨）',
+          tag: '❌ 已重複出貨',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: function (relayMode) {
-            return relayMode === 'cdc'
-              ? '出貨服務回傳 200 OK（Relay 隨即提交 CDC Offset），但 Shipping DB 的 ship_count 已停留在 2。Outbox 只保證「不會漏出貨」，「不會重複出貨」必須交給 Inbox 去重完成。'
-              : '出貨服務回傳 200 OK（Relay 隨即將 Outbox 標記為 SENT），但 Shipping DB 的 ship_count 已停留在 2。Outbox 只保證「不會漏出貨」，「不會重複出貨」必須交給 Inbox 去重完成。';
-          },
-          impact: '完整防線缺一不可：Outbox 負責發送端 At-Least-Once，Inbox 負責將其收斂為 Effectively-Once。',
-          log: 'FINAL: 出貨服務回傳 200 OK，但 Shipping DB ship_count = 2（已重複寄出 2 箱貨）',
-          activeNodes: ['svcB', 'relay', 'dbA', 'dbB'],
+          desc: '出貨服務完成第二次開單後向 Relay 回傳 HTTP 200 OK，上游即將結案，但 Shipping DB 的出貨單數量已變成 2。',
+          impact: '缺乏 Inbox 去重防線時，At-Least-Once 的正常重試直接演變成實體重複出貨。',
+          log: '出貨服務回傳 HTTP 200 OK 給 Relay，此時 Shipping DB ship_count = 2',
+          activeNodes: ['svcB', 'relay'],
           faultNode: 'dbB',
           edge: { from: 'svcB', to: 'relay', label: '200 OK', tone: 'danger' },
           packet: { from: 'svcB', to: 'relay', label: '200 OK', tone: 'danger' },
@@ -1593,10 +1625,62 @@
             entityPill: 'PAID',
             orderStatus: 'PAID',
             orderTx: 'COMMITTED',
-            outboxCard: 'is-ok',
-            outboxPill: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxCard: function (m) { return m === 'cdc' ? 'is-ok' : 'is-warn'; },
+            outboxPill: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
             outboxId: 'evt-001',
-            outboxStatus: function (m) { return m === 'cdc' ? 'Offset ✓' : 'SENT'; },
+            outboxStatus: function (m) { return m === 'cdc' ? '已寫入 WAL' : 'PENDING'; },
+            outboxRelay: 'GOT_200',
+            inboxCard: 'is-danger',
+            inboxPill: 'DUP SHIPPED',
+            inboxSeen: 'DISABLED',
+            shipment: '2 張出貨單!',
+            shipCount: '2 (重複!)'
+          })
+        },
+        {
+          title: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Relay 提交 CDC Offset，結論：只有 Outbox 不夠'
+              : 'Relay 更新 Order DB → SENT，結論：只有 Outbox 不夠';
+          },
+          tag: '❌ 重複出貨',
+          tagTone: 'danger',
+          narTone: 'danger',
+          desc: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'Outbox Relay 收到 200 OK 後推進並提交自身 CDC Offset（免回寫 Order DB），但 Shipping DB 的 ship_count 已停留在 2。Outbox 只保證「不會漏出貨」，「不會重複出貨」必須交給 Inbox 去重完成。'
+              : 'Outbox Relay 收到 200 OK 後將 Order DB outbox_messages 更新為 SENT，但 Shipping DB 的 ship_count 已停留在 2。Outbox 只保證「不會漏出貨」，「不會重複出貨」必須交給 Inbox 去重完成。';
+          },
+          impact: '完整防線缺一不可：Outbox 負責發送端 At-Least-Once，Inbox 負責將其收斂為 Effectively-Once。',
+          log: function (relayMode) {
+            return relayMode === 'cdc'
+              ? 'FINAL: Relay [CDC] 提交自身 CDC Offset（免回寫 Order DB）；Shipping DB ship_count = 2（已重複寄出 2 箱貨）'
+              : 'FINAL: Relay [Polling] 更新 outbox_messages = SENT；Shipping DB ship_count = 2（已重複寄出 2 箱貨）';
+          },
+          activeNodes: function (relayMode) {
+            return relayMode === 'cdc' ? ['relay', 'dbB'] : ['relay', 'dbA', 'dbB'];
+          },
+          faultNode: 'dbB',
+          edge: function (relayMode) {
+            return relayMode === 'cdc'
+              ? null
+              : { from: 'relay', to: 'dbA', label: 'UPDATE SENT', tone: 'ok' };
+          },
+          packet: function (relayMode) {
+            return relayMode === 'cdc'
+              ? null
+              : { from: 'relay', to: 'dbA', label: 'SENT', tone: 'ok' };
+          },
+          verdict: { tone: 'danger', text: '❌ 狀態異常：重複出貨（ship_count = 2）' },
+          state: makeState({
+            entityCard: 'is-ok',
+            entityPill: 'PAID',
+            orderStatus: 'PAID',
+            orderTx: 'COMMITTED',
+            outboxCard: 'is-ok',
+            outboxPill: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
+            outboxId: 'evt-001',
+            outboxStatus: function (m) { return m === 'cdc' ? 'WAL 已寫入 (免回寫)' : 'SENT'; },
             outboxRelay: 'DONE',
             inboxCard: 'is-danger',
             inboxPill: 'CORRUPTED',
@@ -1679,14 +1763,10 @@
       dbACompact = { text: 'PAID · 待重試', tone: 'warn' };
     } else if (outboxStatus === 'SENT') {
       dbACompact = { text: 'PAID · 已送達', tone: 'ok' };
-    } else if (outboxStatus === 'Offset ✓') {
-      dbACompact = { text: 'PAID · Offset ✓', tone: 'ok' };
-    } else if (outboxStatus === 'Offset 未提交') {
-      dbACompact = { text: 'PAID · Offset 未提交', tone: 'accent' };
-    } else if (outboxStatus === 'WAL 讀取中' || outboxStatus === 'WAL 重讀中') {
-      dbACompact = { text: 'PAID · 讀取 WAL', tone: 'accent' };
-    } else if (outboxStatus === 'WAL 待讀') {
-      dbACompact = { text: 'PAID · 待讀 WAL', tone: 'accent' };
+    } else if (outboxStatus === 'WAL 已寫入 (免回寫)') {
+      dbACompact = { text: 'PAID · WAL (免回寫)', tone: 'ok' };
+    } else if (outboxStatus === 'INSERTED (WAL)' || outboxStatus === '已寫入 WAL') {
+      dbACompact = { text: 'PAID · 已寫入 WAL', tone: 'accent' };
     } else if (outboxStatus === 'PENDING') {
       dbACompact = { text: 'PAID · 待發', tone: 'accent' };
     } else if (st.orderStatus === 'PAID') {
@@ -1704,7 +1784,7 @@
       inboxText = '未使用';
       inboxTone = 'muted';
     } else if (st.inboxSeen === 'DISABLED') {
-      inboxText = 'DISABLED';
+      inboxText = '未啟用';
       inboxTone = st.inboxCard === 'is-danger' ? 'danger' : 'warn';
     } else if (/blocked/.test(st.inboxSeen)) {
       inboxText = '🛡️ 攔截 #2';
@@ -1787,13 +1867,28 @@
     }
     if (persistEls.subRelay) {
       var relayState = resolveText(step.state.outboxRelay);
-      persistEls.subRelay.textContent = !scenario.usesRelay
-        ? 'UNUSED'
-        : relayMode === 'cdc'
-        ? relayState === 'DONE'
-          ? 'CDC · Offset ✓'
-          : 'CDC (WAL)'
-        : 'Polling';
+      if (!scenario.usesRelay) {
+        persistEls.subRelay.textContent = '未使用';
+      } else if (relayMode === 'cdc') {
+        if (relayState === 'DONE') {
+          persistEls.subRelay.textContent = 'CDC · Offset ✓';
+        } else if (relayState === 'CRASHED') {
+          persistEls.subRelay.textContent = 'CDC · Offset 未提交 ⚡';
+        } else if (
+          relayState === 'FETCHED' ||
+          relayState === 'CALLING' ||
+          relayState === 'WAITING_200' ||
+          relayState === 'GOT_200' ||
+          relayState === 'TIMEOUT_RETRY' ||
+          relayState === 'RETRYING'
+        ) {
+          persistEls.subRelay.textContent = 'CDC · Offset 未提交';
+        } else {
+          persistEls.subRelay.textContent = 'CDC (WAL)';
+        }
+      } else {
+        persistEls.subRelay.textContent = 'Polling';
+      }
     }
     if (persistEls.subDbB) {
       persistEls.subDbB.textContent = scenario.usesInbox ? 'inbox + shipments' : 'shipments only';
@@ -2111,7 +2206,7 @@
           mismatchPill: null
         },
         {
-          caption: '2. ⚡ 非原子視窗中斷：正要呼叫 API 前服務當機，出貨服務沒收到！',
+          caption: '2. ⚡ 非原子空窗期中斷：正要呼叫 API 前服務當機，出貨服務沒收到！',
           captionTone: 'danger',
           svc: { sub: '⚡ 服務當機', state: 'danger' },
           db: { sub: 'PAID ✓', state: 'ok' },
@@ -2163,7 +2258,7 @@
           mismatchPill: null
         },
         {
-          caption: '2. ⚡ Order DB 寫入失敗：服務中斷、斷線或檢查失敗，無法更新為 PAID，訂單仍是 PENDING！',
+          caption: '2. ⚡ Order DB 寫入失敗：服務中斷、斷線或約束／版本衝突，無法更新為 PAID，訂單仍是 PENDING！',
           captionTone: 'danger',
           svc: { sub: '⚡ 寫入失敗', state: 'danger' },
           db: { sub: '寫入失敗 ✗', state: 'danger' },
