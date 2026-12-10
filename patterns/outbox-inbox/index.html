@@ -206,34 +206,169 @@
           </div>
 
           <div class="ka-grid-2">
-            <article class="ka-card">
+            <article class="ka-card oi-mech-card" id="oi-mech-card-outbox">
               <div class="oi-card-head">
                 <h3>Transactional Outbox（生產端：訂單服務）</h3>
                 <span class="ka-tag ka-tag--accent">At-Least-Once 發送保證</span>
               </div>
-              <ol class="oi-flow-steps">
-                <li class="oi-flow-step">
+
+              <div class="oi-mech-stage" id="oi-mech-stage-outbox" data-mech-card="outbox">
+                <div class="oi-mech-steps" role="tablist" aria-label="Transactional Outbox 機制步驟">
+                  <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" role="tab" aria-selected="true">1. 同交易</button>
+                  <button type="button" class="oi-mech-step-btn" data-mech-step="2" role="tab" aria-selected="false">2. 同提交</button>
+                  <button type="button" class="oi-mech-step-btn" data-mech-step="3" role="tab" aria-selected="false">3. Relay 傳</button>
+                  <button type="button" class="oi-mech-step-btn" data-mech-step="4" role="tab" aria-selected="false">4. 至少一次</button>
+                </div>
+
+                <div class="oi-mech-canvas-wrap">
+                  <svg
+                    class="oi-mech-svg"
+                    id="oi-mech-svg-outbox"
+                    viewBox="0 0 400 214"
+                    role="img"
+                    aria-label="Transactional Outbox 機制示意圖：同交易落盤、同提交點、Relay 非同步投遞與至少一次保證"
+                  >
+                    <defs>
+                      <marker id="oi-ob-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-border-strong)" />
+                      </marker>
+                      <marker id="oi-ob-arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-accent)" />
+                      </marker>
+                      <marker id="oi-ob-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-ok)" />
+                      </marker>
+                      <marker id="oi-ob-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-warn)" />
+                      </marker>
+                    </defs>
+
+                    <!-- Base connectors -->
+                    <path id="oi-ob-p-write" class="oi-svg-edge" d="M 100 46 L 100 76" marker-end="url(#oi-ob-arr-muted)" />
+                    <path id="oi-ob-p-read" class="oi-svg-edge" d="M 190 176 C 222 176, 222 26, 252 26" marker-end="url(#oi-ob-arr-muted)" />
+                    <path id="oi-ob-p-pub" class="oi-svg-edge" d="M 304 54 L 304 144" marker-end="url(#oi-ob-arr-muted)" />
+                    <path id="oi-ob-p-ack" class="oi-svg-edge" d="M 366 146 L 366 56" marker-end="url(#oi-ob-arr-muted)" />
+                    <path id="oi-ob-p-mark" class="oi-svg-edge" d="M 254 40 C 222 40, 224 184, 192 184" marker-end="url(#oi-ob-arr-muted)" />
+
+                    <!-- Order Service -->
+                    <g id="oi-ob-svc" class="oi-svg-node">
+                      <rect class="oi-svg-box" x="20" y="10" width="160" height="36" rx="8" />
+                      <text class="oi-svg-text-title" x="100" y="22" text-anchor="middle" dominant-baseline="central">訂單服務</text>
+                      <text class="oi-svg-text-sub" x="100" y="36" text-anchor="middle" dominant-baseline="central">Order Service</text>
+                    </g>
+
+                    <!-- Order TX Local ACID Frame -->
+                    <g id="oi-ob-tx" class="oi-svg-tx">
+                      <rect class="oi-svg-tx-box" x="10" y="78" width="180" height="126" rx="10" />
+                      <text class="oi-svg-tx-title" x="19" y="90" text-anchor="start" dominant-baseline="central">Order TX</text>
+                      <text class="oi-svg-tx-badge" id="oi-ob-tx-badge" x="181" y="90" text-anchor="end" dominant-baseline="central">ACTIVE TX</text>
+
+                      <!-- orders table -->
+                      <g id="oi-ob-orders" class="oi-svg-table">
+                        <rect class="oi-svg-table-box" x="18" y="101" width="164" height="34" rx="6" />
+                        <text class="oi-svg-text-tbl" x="26" y="112" text-anchor="start" dominant-baseline="central">orders</text>
+                        <text class="oi-svg-text-val" id="oi-ob-orders-val" x="174" y="112" text-anchor="end" dominant-baseline="central">PAID*</text>
+                        <text class="oi-svg-text-sub" x="26" y="126" text-anchor="start" dominant-baseline="central">ORD-101</text>
+                      </g>
+
+                      <!-- Atomic binding connector & pill -->
+                      <g id="oi-ob-bind" class="oi-svg-bind">
+                        <line class="oi-svg-bind-line" x1="100" y1="135" x2="100" y2="159" />
+                        <rect class="oi-svg-bind-pill" x="36" y="138" width="128" height="18" rx="9" />
+                        <text class="oi-svg-bind-text" id="oi-ob-bind-txt" x="100" y="147" text-anchor="middle" dominant-baseline="central">同一交易 · 同成同退</text>
+                      </g>
+
+                      <!-- outbox_messages table -->
+                      <g id="oi-ob-outbox" class="oi-svg-table">
+                        <rect class="oi-svg-table-box" x="18" y="159" width="164" height="37" rx="6" />
+                        <text class="oi-svg-text-tbl" x="26" y="171" text-anchor="start" dominant-baseline="central">outbox_messages</text>
+                        <text class="oi-svg-text-val" id="oi-ob-outbox-val" x="174" y="171" text-anchor="end" dominant-baseline="central">+PENDING*</text>
+                        <text class="oi-svg-text-sub" x="26" y="185" text-anchor="start" dominant-baseline="central">evt-001 · OrderPaid</text>
+                      </g>
+                    </g>
+
+                    <!-- Outbox Relay -->
+                    <g id="oi-ob-relay" class="oi-svg-node">
+                      <rect class="oi-svg-box" x="254" y="10" width="136" height="44" rx="8" />
+                      <text class="oi-svg-text-title" x="322" y="24" text-anchor="middle" dominant-baseline="central">Outbox Relay</text>
+                      <text class="oi-svg-text-sub" id="oi-ob-relay-sub" x="322" y="39" text-anchor="middle" dominant-baseline="central">不可見未提交</text>
+                    </g>
+
+                    <!-- Message Broker -->
+                    <g id="oi-ob-broker" class="oi-svg-node">
+                      <rect class="oi-svg-box" x="254" y="146" width="136" height="58" rx="8" />
+                      <text class="oi-svg-text-title" x="322" y="162" text-anchor="middle" dominant-baseline="central">Message Broker</text>
+                      <text class="oi-svg-text-sub" id="oi-ob-broker-sub" x="322" y="177" text-anchor="middle" dominant-baseline="central">待機</text>
+                      <text class="oi-svg-text-tag" id="oi-ob-broker-tag" x="322" y="192" text-anchor="middle" dominant-baseline="central">尚未通知</text>
+                    </g>
+
+                    <!-- Step 4 At-Least-Once Note -->
+                    <g id="oi-ob-retry-note" class="oi-svg-note">
+                      <rect class="oi-svg-note-box" x="242" y="66" width="96" height="46" rx="6" />
+                      <text class="oi-svg-note-title" x="290" y="79" text-anchor="middle" dominant-baseline="central">⚡ 回寫前中斷？</text>
+                      <text class="oi-svg-note-sub" x="290" y="92" text-anchor="middle" dominant-baseline="central">重啟安全重送</text>
+                      <text class="oi-svg-note-emph" x="290" y="104" text-anchor="middle" dominant-baseline="central">→ At-Least-Once</text>
+                    </g>
+
+                    <!-- Dynamic Edge Label Pills -->
+                    <g id="oi-ob-lbl-write" class="oi-svg-pill">
+                      <rect x="64" y="53" width="72" height="16" rx="5" />
+                      <text x="100" y="61" text-anchor="middle" dominant-baseline="central">同交易寫入</text>
+                    </g>
+                    <g id="oi-ob-lbl-read" class="oi-svg-pill">
+                      <rect x="193" y="76" width="58" height="16" rx="5" />
+                      <text x="222" y="84" text-anchor="middle" dominant-baseline="central">讀已提交</text>
+                    </g>
+                    <g id="oi-ob-lbl-pub" class="oi-svg-pill">
+                      <rect x="276" y="90" width="56" height="16" rx="5" />
+                      <text x="304" y="98" text-anchor="middle" dominant-baseline="central">Publish</text>
+                    </g>
+                    <g id="oi-ob-lbl-ack" class="oi-svg-pill">
+                      <rect x="346" y="90" width="40" height="16" rx="5" />
+                      <text x="366" y="98" text-anchor="middle" dominant-baseline="central">確認</text>
+                    </g>
+                    <g id="oi-ob-lbl-mark" class="oi-svg-pill">
+                      <rect x="193" y="120" width="58" height="16" rx="5" />
+                      <text x="222" y="128" text-anchor="middle" dominant-baseline="central">PUBLISHED</text>
+                    </g>
+
+                    <!-- Animated Packet Orb -->
+                    <g id="oi-ob-orb" class="oi-svg-orb" opacity="0">
+                      <circle class="oi-svg-orb-halo" cx="0" cy="0" r="10" />
+                      <circle class="oi-svg-orb-core" cx="0" cy="0" r="4.8" />
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="oi-mech-status is-accent" id="oi-ob-status" aria-live="polite">
+                  1. 同交易落盤：orders 更新與 outbox 事件在同一筆 Order TX 內寫入。
+                </div>
+              </div>
+
+              <div class="oi-mech-hint">點擊任一步驟與上方圖解連動</div>
+              <ol class="oi-flow-steps" data-oi-mech-list="outbox">
+                <li class="oi-flow-step is-active" data-mech-step="1" role="button" tabindex="0" aria-pressed="true">
                   <span class="oi-flow-num">1</span>
                   <div>
                     <strong>同交易原子落盤</strong>
                     <p><strong>訂單服務</strong>在 <code>Order DB</code> 的同一個本地交易 <code>Order TX</code> 內，同時把 <code>orders</code> 的 <code>ORD-101</code> 更新為 <code>PAID</code>，並寫入一筆帶有唯一 <code>evt-001</code> 的 <code>outbox_messages</code> 紀錄。</p>
                   </div>
                 </li>
-                <li class="oi-flow-step">
+                <li class="oi-flow-step" data-mech-step="2" role="button" tabindex="0" aria-pressed="false">
                   <span class="oi-flow-num">2</span>
                   <div>
                     <strong>生殺完全綁定</strong>
                     <p>由於 <code>orders</code> 與 <code>outbox_messages</code> 共用同一個 <code>Order DB</code> 提交點，訂單付款與待發出貨事件要麼同時成立、要麼同時回滾，徹底封死漏出貨與幽靈出貨的裂縫。</p>
                   </div>
                 </li>
-                <li class="oi-flow-step">
+                <li class="oi-flow-step" data-mech-step="3" role="button" tabindex="0" aria-pressed="false">
                   <span class="oi-flow-num">3</span>
                   <div>
                     <strong>非同步讀取已提交事件</strong>
                     <p>獨立的 <code>Outbox Relay</code> 只看得到已提交（Committed）的紀錄，透過輪詢或讀取交易日誌，將 <code>OrderPaid</code> 事件投遞至 <code>Message Broker</code>。</p>
                   </div>
                 </li>
-                <li class="oi-flow-step">
+                <li class="oi-flow-step" data-mech-step="4" role="button" tabindex="0" aria-pressed="false">
                   <span class="oi-flow-num">4</span>
                   <div>
                     <strong>確認後更新發送進度</strong>
@@ -243,34 +378,166 @@
               </ol>
             </article>
 
-            <article class="ka-card">
+            <article class="ka-card oi-mech-card" id="oi-mech-card-inbox">
               <div class="oi-card-head">
                 <h3>Transactional Inbox（消費端：出貨服務）</h3>
                 <span class="ka-tag ka-tag--ok">Effectively-Once 出貨保證</span>
               </div>
-              <ol class="oi-flow-steps">
-                <li class="oi-flow-step">
+
+              <div class="oi-mech-stage" id="oi-mech-stage-inbox" data-mech-card="inbox">
+                <div class="oi-mech-steps" role="tablist" aria-label="Transactional Inbox 機制步驟">
+                  <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" role="tab" aria-selected="true">1. 收事件</button>
+                  <button type="button" class="oi-mech-step-btn" data-mech-step="2" role="tab" aria-selected="false">2. PK 搶佔</button>
+                  <button type="button" class="oi-mech-step-btn" data-mech-step="3" role="tab" aria-selected="false">3. 開單/去重</button>
+                  <button type="button" class="oi-mech-step-btn" data-mech-step="4" role="tab" aria-selected="false">4. 確認 ACK</button>
+                </div>
+
+                <div class="oi-mech-canvas-wrap">
+                  <svg
+                    class="oi-mech-svg"
+                    id="oi-mech-svg-inbox"
+                    viewBox="0 0 400 214"
+                    role="img"
+                    aria-label="Transactional Inbox 機制示意圖：唯一鍵搶佔、條件開單與去重旁路、提交後回傳 ACK"
+                  >
+                    <defs>
+                      <marker id="oi-ib-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-border-strong)" />
+                      </marker>
+                      <marker id="oi-ib-arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-accent)" />
+                      </marker>
+                      <marker id="oi-ib-arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-ok)" />
+                      </marker>
+                      <marker id="oi-ib-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ka-warn)" />
+                      </marker>
+                    </defs>
+
+                    <!-- Base connectors -->
+                    <path id="oi-ib-p-deliver" class="oi-svg-edge" d="M 48 60 L 48 146" marker-end="url(#oi-ib-arr-muted)" />
+                    <path id="oi-ib-p-ack" class="oi-svg-edge" d="M 108 148 L 108 62" marker-end="url(#oi-ib-arr-muted)" />
+                    <path id="oi-ib-p-enter" class="oi-svg-edge" d="M 146 162 C 168 162, 162 58, 194 58" marker-end="url(#oi-ib-arr-muted)" />
+                    <path id="oi-ib-p-ship" class="oi-svg-edge" d="M 248 82 L 248 134" marker-end="url(#oi-ib-arr-muted)" />
+                    <path id="oi-ib-p-skip" class="oi-svg-edge oi-svg-edge--dashed" d="M 344 82 L 344 134" marker-end="url(#oi-ib-arr-muted)" />
+                    <path id="oi-ib-p-commit" class="oi-svg-edge" d="M 186 186 L 148 186" marker-end="url(#oi-ib-arr-muted)" />
+
+                    <!-- Message Broker -->
+                    <g id="oi-ib-broker" class="oi-svg-node">
+                      <rect class="oi-svg-box" x="10" y="10" width="136" height="50" rx="8" />
+                      <text class="oi-svg-text-title" x="78" y="23" text-anchor="middle" dominant-baseline="central">Message Broker</text>
+                      <text class="oi-svg-text-sub" id="oi-ib-broker-sub" x="78" y="37" text-anchor="middle" dominant-baseline="central">UNACKED · evt-001</text>
+                      <text class="oi-svg-text-tag" id="oi-ib-broker-tag" x="78" y="50" text-anchor="middle" dominant-baseline="central">含可能重送</text>
+                    </g>
+
+                    <!-- Shipping Service -->
+                    <g id="oi-ib-svc" class="oi-svg-node">
+                      <rect class="oi-svg-box" x="10" y="148" width="136" height="56" rx="8" />
+                      <text class="oi-svg-text-title" x="78" y="164" text-anchor="middle" dominant-baseline="central">出貨服務</text>
+                      <text class="oi-svg-text-sub" x="78" y="178" text-anchor="middle" dominant-baseline="central">Shipping Service</text>
+                      <text class="oi-svg-text-tag" id="oi-ib-svc-status" x="78" y="193" text-anchor="middle" dominant-baseline="central">收到 evt-001</text>
+                    </g>
+
+                    <!-- Shipping TX Local ACID Frame -->
+                    <g id="oi-ib-tx" class="oi-svg-tx">
+                      <rect class="oi-svg-tx-box" x="186" y="10" width="204" height="194" rx="10" />
+                      <text class="oi-svg-tx-title" x="195" y="22" text-anchor="start" dominant-baseline="central">Shipping TX</text>
+                      <text class="oi-svg-tx-badge" id="oi-ib-tx-badge" x="381" y="22" text-anchor="end" dominant-baseline="central">待機</text>
+
+                      <!-- inbox_messages PK gate -->
+                      <g id="oi-ib-inbox" class="oi-svg-table">
+                        <rect class="oi-svg-table-box" x="196" y="34" width="184" height="48" rx="7" />
+                        <text class="oi-svg-text-tbl" x="204" y="46" text-anchor="start" dominant-baseline="central">inbox_messages</text>
+                        <text class="oi-svg-text-pk" x="372" y="46" text-anchor="end" dominant-baseline="central">PK 唯一鍵</text>
+                        <text class="oi-svg-text-sub" x="204" y="60" text-anchor="start" dominant-baseline="central">('shipping', evt-001)</text>
+                        <text class="oi-svg-text-val" id="oi-ib-inbox-val" x="204" y="73" text-anchor="start" dominant-baseline="central">尚未檢查</text>
+                      </g>
+
+                      <!-- shipments table -->
+                      <g id="oi-ib-shipments" class="oi-svg-table">
+                        <rect class="oi-svg-table-box" x="196" y="136" width="104" height="58" rx="7" />
+                        <text class="oi-svg-text-tbl" x="248" y="150" text-anchor="middle" dominant-baseline="central">shipments</text>
+                        <text class="oi-svg-text-sub" id="oi-ib-ship-val" x="248" y="166" text-anchor="middle" dominant-baseline="central">尚未開單</text>
+                        <text class="oi-svg-text-val" id="oi-ib-ship-cnt" x="248" y="182" text-anchor="middle" dominant-baseline="central">×0</text>
+                      </g>
+
+                      <!-- Dedup bypass box -->
+                      <g id="oi-ib-skipbox" class="oi-svg-table">
+                        <rect class="oi-svg-table-box oi-svg-table-box--dashed" x="308" y="136" width="72" height="58" rx="7" />
+                        <text class="oi-svg-text-tbl" x="344" y="150" text-anchor="middle" dominant-baseline="central">🛡 跳過</text>
+                        <text class="oi-svg-text-sub" x="344" y="166" text-anchor="middle" dominant-baseline="central">不重開單</text>
+                        <text class="oi-svg-text-val" id="oi-ib-skip-cnt" x="344" y="182" text-anchor="middle" dominant-baseline="central">仍維持 ×1</text>
+                      </g>
+                    </g>
+
+                    <!-- Dynamic Edge Label Pills -->
+                    <g id="oi-ib-lbl-deliver" class="oi-svg-pill">
+                      <rect x="22" y="94" width="52" height="16" rx="5" />
+                      <text x="48" y="102" text-anchor="middle" dominant-baseline="central">Deliver</text>
+                    </g>
+                    <g id="oi-ib-lbl-ack" class="oi-svg-pill">
+                      <rect x="85" y="94" width="46" height="16" rx="5" />
+                      <text x="108" y="102" text-anchor="middle" dominant-baseline="central">ACK ✓</text>
+                    </g>
+                    <g id="oi-ib-lbl-enter" class="oi-svg-pill">
+                      <rect x="145" y="96" width="42" height="16" rx="5" />
+                      <text x="166" y="104" text-anchor="middle" dominant-baseline="central">開 TX</text>
+                    </g>
+                    <g id="oi-ib-lbl-ship" class="oi-svg-pill">
+                      <rect x="221" y="100" width="54" height="16" rx="5" />
+                      <text x="248" y="108" text-anchor="middle" dominant-baseline="central">首次 OK</text>
+                    </g>
+                    <g id="oi-ib-lbl-skip" class="oi-svg-pill">
+                      <rect x="316" y="100" width="56" height="16" rx="5" />
+                      <text x="344" y="108" text-anchor="middle" dominant-baseline="central">重送衝突</text>
+                    </g>
+                    <g id="oi-ib-lbl-commit" class="oi-svg-pill">
+                      <rect x="142" y="163" width="48" height="16" rx="5" />
+                      <text x="166" y="171" text-anchor="middle" dominant-baseline="central">COMMIT</text>
+                    </g>
+
+                    <!-- Animated Packet Orbs (Primary + Simultaneous Dedup Bypass) -->
+                    <g id="oi-ib-orb-a" class="oi-svg-orb" opacity="0">
+                      <circle class="oi-svg-orb-halo" cx="0" cy="0" r="10" />
+                      <circle class="oi-svg-orb-core" cx="0" cy="0" r="4.8" />
+                    </g>
+                    <g id="oi-ib-orb-b" class="oi-svg-orb" opacity="0">
+                      <circle class="oi-svg-orb-halo" cx="0" cy="0" r="9" />
+                      <circle class="oi-svg-orb-core" cx="0" cy="0" r="4.2" />
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="oi-mech-status is-accent" id="oi-ib-status" aria-live="polite">
+                  1. 接收未確認事件：出貨服務從 Broker 收到 evt-001（可能是首次，也可能是重送）。
+                </div>
+              </div>
+
+              <div class="oi-mech-hint">點擊任一步驟與上方圖解連動</div>
+              <ol class="oi-flow-steps" data-oi-mech-list="inbox">
+                <li class="oi-flow-step is-active" data-mech-step="1" role="button" tabindex="0" aria-pressed="true">
                   <span class="oi-flow-num">1</span>
                   <div>
                     <strong>接收未確認事件</strong>
                     <p><strong>出貨服務</strong>從 <code>Message Broker</code> 收到 <code>OrderPaid (evt-001)</code>（可能是首次投遞，也可能是 Relay 或 Broker 超時觸發的重送封包）。</p>
                   </div>
                 </li>
-                <li class="oi-flow-step">
+                <li class="oi-flow-step" data-mech-step="2" role="button" tabindex="0" aria-pressed="false">
                   <span class="oi-flow-num">2</span>
                   <div>
                     <strong>本地交易內唯一鍵搶佔</strong>
                     <p>開啟 <code>Shipping DB</code> 本地交易 <code>Shipping TX</code>，嘗試將 <code>('shipping.dispatcher', evt-001)</code> 寫入受主鍵約束的 <code>inbox_messages</code> 去重表。</p>
                   </div>
                 </li>
-                <li class="oi-flow-step">
+                <li class="oi-flow-step" data-mech-step="3" role="button" tabindex="0" aria-pressed="false">
                   <span class="oi-flow-num">3</span>
                   <div>
                     <strong>條件式開立出貨單</strong>
                     <p>僅當 <code>inbox_messages</code> 寫入成功（首次見到此 <code>evt-001</code>）才新增 <code>shipments (SHP-101)</code> 並 <code>COMMIT</code>；若命中唯一鍵衝突則跳過開單。</p>
                   </div>
                 </li>
-                <li class="oi-flow-step">
+                <li class="oi-flow-step" data-mech-step="4" role="button" tabindex="0" aria-pressed="false">
                   <span class="oi-flow-num">4</span>
                   <div>
                     <strong>提交後再回傳 ACK</strong>
@@ -974,5 +1241,6 @@
   <script src="https://beexify.github.io/framework/v1/registry.js"></script>
   <script src="https://beexify.github.io/framework/v1/ka.js"></script>
   <script src="./simulator.js"></script>
+  <script src="./mechanism.js"></script>
 </body>
 </html>
