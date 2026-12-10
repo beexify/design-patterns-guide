@@ -132,14 +132,14 @@
                   <div class="oi-dw-steps" data-oi-dw-steps="orderB" role="tablist" aria-label="寫入順序 B 動畫步驟">
                     <button type="button" class="oi-dw-step-btn is-active" data-step="0" role="tab" aria-selected="true">0. 待機</button>
                     <button type="button" class="oi-dw-step-btn" data-step="1" role="tab" aria-selected="false">1. 呼叫 API</button>
-                    <button type="button" class="oi-dw-step-btn" data-step="2" role="tab" aria-selected="false">2. ⚡回滾</button>
+                    <button type="button" class="oi-dw-step-btn" data-step="2" role="tab" aria-selected="false">2. ⚡寫入失敗</button>
                     <button type="button" class="oi-dw-step-btn" data-step="3" role="tab" aria-selected="false">3. 誤出貨</button>
                   </div>
                 </div>
                 <div class="oi-dw-canvas-wrap">
                   <canvas
                     id="oi-dw-canvas-b"
-                    aria-label="寫入順序 B 動畫：先呼叫出貨服務 API，Order DB 回滾導致幽靈出貨"
+                    aria-label="寫入順序 B 動畫：先呼叫出貨服務 API，Order DB 寫入失敗導致幽靈出貨"
                   ></canvas>
                 </div>
                 <div class="oi-dw-caption" id="oi-dw-caption-b" aria-live="polite">
@@ -147,7 +147,7 @@
                 </div>
               </div>
               <p class="oi-muted-copy">
-                一旦 <code>POST /shipments</code> 呼叫成功並回傳 <code>200 OK</code>，下游的<strong>出貨服務</strong>就已經開單安排寄貨，再也收不回來了。若緊接著寫入 <code>Order DB</code> 時因鎖衝突、檢查失敗或斷線而 <code>ROLLBACK</code>，訂單根本沒成立，倉庫卻會依這筆「幽靈請求」把商品寄出去。
+                一旦 <code>POST /shipments</code> 呼叫成功並回傳 <code>200 OK</code>，下游的<strong>出貨服務</strong>就已經開單安排寄貨，再也收不回來了。若緊接著寫入 <code>Order DB</code> 時因服務當機、網路斷線、鎖超時或條件檢查失敗而<strong>寫入失敗</strong>，訂單仍維持未成交（<code>PENDING</code>），倉庫卻會依這筆「幽靈請求」把商品寄出去。
               </p>
               <div class="oi-dw-footer">
                 <a class="ka-btn ka-btn--sm oi-dw-jump" href="#sec-simulator" data-oi-jump-scenario="1">
@@ -586,7 +586,7 @@
                 <button type="button" class="ka-btn ka-btn--sm oi-icon-btn" id="oi-scenario-prev" aria-label="上一個情境" title="上一個情境">‹</button>
                 <select class="ka-select oi-scenario-select" id="oi-scenario-select" aria-label="選擇模擬演練情境">
                   <option value="0">❌ 反例 01：先寫 Order DB 後打 Shipping API（視窗中斷 → 付錢沒出貨）</option>
-                  <option value="1">❌ 反例 02：先打 Shipping API 後寫 Order DB（交易回滾 → 沒成交卻出貨）</option>
+                  <option value="1">❌ 反例 02：先打 Shipping API 後寫 Order DB（寫入失敗 → 沒成交卻出貨）</option>
                   <option value="2">✅ 正確 03：Outbox + Inbox 標準流程（下單到出貨一致）</option>
                   <option value="3">⚡ 故障注入 04：收到 200 OK 後、Relay 標記 SENT 前中斷（Inbox 擋下重試）</option>
                   <option value="4">⚡ 故障注入 05：出貨服務提交後、回傳 200 OK 途中斷線（Inbox 擋下重試）</option>

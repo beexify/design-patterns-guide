@@ -208,7 +208,7 @@
     },
     {
       id: 'direct-api-first',
-      title: '反例 02：先打 Shipping API 後寫 Order DB（交易回滾 → 沒成交卻出貨）',
+      title: '反例 02：先打 Shipping API 後寫 Order DB（寫入失敗 → 沒成交卻出貨）',
       usesRelay: false,
       usesInbox: false,
       steps: [
@@ -231,8 +231,8 @@
           tag: '提前呼叫 API',
           tagTone: 'warn',
           narTone: 'warn',
-          desc: '為了避免漏發通知，訂單服務改採先呼叫出貨服務的 POST /shipments (evt-001)，準備收到成功回應後再回頭提交 Order DB。',
-          impact: '跨服務請求一旦發出並落地，即便稍後 Order DB 交易失敗也無法自動撤回。',
+          desc: '為了避免漏發通知，訂單服務改採先呼叫出貨服務的 POST /shipments (evt-001)，準備收到成功回應後再回頭寫入 Order DB。',
+          impact: '跨服務請求一旦發出並落地，即便稍後寫入 Order DB 失敗也無法自動撤回。',
           log: '訂單服務先行呼叫 POST /shipments (evt-001 for ORD-101)',
           activeNodes: ['svcA', 'svcB'],
           edge: { from: 'svcA', to: 'svcB', label: 'POST /shipments', tone: 'warn' },
@@ -248,7 +248,7 @@
           tagTone: 'danger',
           narTone: 'danger',
           desc: '出貨服務驗證請求格式正確，在 Shipping DB 新增出貨單 SHP-101（ship_count = 1）並 COMMIT，倉庫系統開始準備撿貨包裝。',
-          impact: '倉庫已經寫入出貨單，此時 Order DB 卻還沒完成付款提交。',
+          impact: '倉庫已經寫入出貨單，此時 Order DB 卻還沒完成付款寫入。',
           log: 'Shipping DB COMMIT: 出貨單 SHP-101 寫入落盤 (ship_count = 1)',
           activeNodes: ['svcB', 'dbB'],
           txB: true,
@@ -270,12 +270,12 @@
           tagTone: 'warn',
           narTone: 'warn',
           desc: '出貨服務向訂單服務回傳 HTTP 200 OK，宣告 SHP-101 已建立並排入出貨作業。',
-          impact: '外部副作用已成既定事實，接下來訂單服務嘗試提交 Order DB。',
+          impact: '外部副作用已成既定事實，接下來訂單服務嘗試將 ORD-101 寫入 Order DB。',
           log: '出貨服務回傳 HTTP 200 OK (SHP-101 已排入出貨)',
           activeNodes: ['svcB', 'svcA'],
           edge: { from: 'svcB', to: 'svcA', label: '200 OK', tone: 'warn' },
           packet: { from: 'svcB', to: 'svcA', label: '200 OK', tone: 'warn' },
-          verdict: { tone: 'danger', text: '❌ 倉庫已受理出貨，待 Order DB 提交' },
+          verdict: { tone: 'danger', text: '❌ 倉庫已受理出貨，待寫入 Order DB' },
           state: makeState({
             outboxRelay: 'DISABLED',
             inboxCard: 'is-danger',
@@ -286,22 +286,22 @@
           })
         },
         {
-          title: 'Order DB 寫入發生異常而交易回滾',
-          tag: '⚡ 交易回滾',
+          title: 'Order DB 寫入發生異常而失敗',
+          tag: '⚡ 寫入失敗',
           tagTone: 'danger',
           narTone: 'danger',
-          desc: '訂單服務嘗試在 Order DB 提交 ORD-101 = PAID，卻因餘額不足檢查、鎖衝突或連線中斷觸發 ROLLBACK，訂單退回未成立（PENDING）。',
-          impact: 'Order DB 已撤銷這筆付款，但出貨服務那邊的 SHP-101 早已落盤生效。',
-          log: 'FAULT: Order DB 交易 ROLLBACK，ORD-101 保持 PENDING；Shipping DB 仍保有 SHP-101',
+          desc: '訂單服務接著發起一筆 Order DB 寫入，嘗試將 ORD-101 更新為 PAID，卻因服務中斷、網路斷線、鎖超時或條件檢查失敗而寫入失敗，訂單仍維持未成交（PENDING）。',
+          impact: 'Order DB 根本沒有成功更新為 PAID，但出貨服務那邊的 SHP-101 早已落盤生效。',
+          log: 'FAULT: Order DB 寫入失敗，ORD-101 維持 PENDING；Shipping DB 仍保有 SHP-101',
           activeNodes: ['svcA', 'dbA'],
           faultNode: 'dbA',
-          faultEdge: { from: 'svcA', to: 'dbA', label: '⚡ ROLLBACK', tone: 'danger' },
+          faultEdge: { from: 'svcA', to: 'dbA', label: '⚡ 寫入失敗', tone: 'danger' },
           verdict: { tone: 'danger', text: '❌ 狀態分歧：沒成交卻出貨' },
           state: makeState({
             entityCard: 'is-danger',
-            entityPill: 'ROLLBACK',
+            entityPill: 'WRITE FAILED',
             orderStatus: 'PENDING',
-            orderTx: 'ROLLED_BACK',
+            orderTx: 'FAILED',
             outboxRelay: 'DISABLED',
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
@@ -325,7 +325,7 @@
             entityCard: 'is-danger',
             entityPill: 'PENDING',
             orderStatus: 'PENDING',
-            orderTx: 'ROLLED_BACK',
+            orderTx: 'FAILED',
             outboxRelay: 'DISABLED',
             inboxCard: 'is-danger',
             inboxPill: 'PHANTOM',
@@ -1514,7 +1514,7 @@
     var st = step.state;
 
     // 1. Order DB -> orders
-    var ordersText = st.orderTx === 'ROLLED_BACK' ? 'ROLLBACK' : st.orderStatus;
+    var ordersText = st.orderTx === 'FAILED' ? 'PENDING (失敗)' : st.orderStatus;
     var ordersTone = cardToneToKey(st.entityCard);
 
     // 2. Order DB -> outbox
@@ -1535,8 +1535,8 @@
 
     // 2a compact pill for Order DB
     var dbACompact;
-    if (st.orderTx === 'ROLLED_BACK') {
-      dbACompact = { text: 'ROLLBACK', tone: 'danger' };
+    if (st.orderTx === 'FAILED') {
+      dbACompact = { text: '寫入失敗', tone: 'danger' };
     } else if (st.outboxCard === 'is-warn') {
       dbACompact = { text: 'PAID · 待重試', tone: 'warn' };
     } else if (st.outboxStatus === 'SENT') {
@@ -2006,12 +2006,12 @@
           mismatchPill: null
         },
         {
-          caption: '2. ⚡ Order DB 回滾：鎖衝突或驗證失敗觸發 ROLLBACK，訂單根本沒成立！',
+          caption: '2. ⚡ Order DB 寫入失敗：服務中斷、斷線或檢查失敗，無法更新為 PAID，訂單仍是 PENDING！',
           captionTone: 'danger',
-          svc: { sub: '寫入失敗', state: 'danger' },
-          db: { sub: 'ROLLBACK ✗', state: 'danger' },
+          svc: { sub: '⚡ 寫入失敗', state: 'danger' },
+          db: { sub: '寫入失敗 ✗', state: 'danger' },
           target: { sub: '已受理 SHP-101 ✓', state: 'warn' },
-          leftEdge: { tone: 'danger', label: '⚡ ROLLBACK', dashed: true },
+          leftEdge: { tone: 'danger', label: '⚡ 寫入失敗', dashed: true },
           rightEdge: { tone: 'warn', label: '', dashed: false },
           packet: { edge: 'left', tone: 'danger', haltAt: 0.74 },
           mismatchPill: null
@@ -2020,7 +2020,7 @@
           caption: '結果（沒成交卻出貨）：Order DB 仍是 PENDING，倉庫卻已寄出 SHP-101。',
           captionTone: 'danger',
           svc: { sub: 'Order Service', state: 'idle' },
-          db: { sub: 'ROLLBACK ✗', state: 'danger' },
+          db: { sub: 'PENDING ✗', state: 'danger' },
           target: { sub: '誤出貨 SHP-101!', state: 'danger' },
           leftEdge: { tone: 'danger', label: '', dashed: true },
           rightEdge: { tone: 'warn', label: '', dashed: false },
