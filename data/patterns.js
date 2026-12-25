@@ -61,6 +61,6 @@ window.DESIGN_PATTERNS = [
       'PostgreSQL Schema、SKIP LOCKED 短交易 Lease（鎖定租約）、複合主鍵 Inbox 與 6 大工程陷阱防禦'
     ],
     previewCaption: '包含 6 組架構與故障注入情境 ＋ Polling / CDC 切換',
-    updatedAt: '2026-12-09'
+    updatedAt: '2026-12-25'
   }
 ];

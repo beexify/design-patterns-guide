@@ -317,7 +317,7 @@
           narTone: 'danger',
           desc: '結果呈現嚴重帳務與出貨狀態不一致：Order DB 的 ORD-101 根本沒成交（PENDING），Shipping DB 卻已開立 SHP-101 把貨寄給顧客。',
           impact: '無論先寫資料庫或先呼叫外部 API，沒有單一資料庫 Outbox 提交點就一定存在雙寫破口。',
-          log: 'FINAL: Order = PENDING vs 出貨單 = SHP-101 (幽靈)（沒成交卻出貨）',
+          log: 'FINAL: Order = PENDING vs 出貨單 = SHP-101（幽靈：沒成交卻出貨）',
           activeNodes: ['dbA', 'dbB'],
           faultNode: 'dbB',
           verdict: { tone: 'danger', text: '❌ 狀態分歧：沒成交卻出貨' },
@@ -788,7 +788,7 @@
           impact: function (relayMode) {
             return relayMode === 'cdc'
               ? 'Relay 提交自身 Offset 前發生中斷，重啟後必定會從舊 Offset 重讀並重試呼叫。'
-              : 'Relay 與 Order DB 進度寫回之間發生中斷，重啟後必定會觸發重試呼叫。';
+              : 'Relay 與 Order DB 進度回寫之間發生中斷，重啟後必定會觸發重試呼叫。';
           },
           log: function (relayMode) {
             return relayMode === 'cdc'
@@ -904,7 +904,7 @@
           tag: '🛡️ Inbox 去重',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: '出貨服務開啟 Shipping TX 執行 INSERT INTO inbox_messages ON CONFLICT DO NOTHING：命中唯一鍵衝突，代表 ORD-101 已出貨過！因此直接略過新增出貨單（ship_count 維持 1）。',
+          desc: '出貨服務開啟 Shipping TX 執行 INSERT INTO inbox_messages ON CONFLICT DO NOTHING：命中唯一鍵衝突，代表這筆 evt-001（ORD-101 的 OrderPaid 事件）已處理過！因此直接略過新增出貨單（ship_count 維持 1）。',
           impact: '已安全攔截重複出貨請求，只需直接回傳冪等 200 OK 讓上游結案。',
           log: '出貨服務命中 inbox_messages(evt-001) 去重攔截，略過重複開單 (ship_count=1)',
           activeNodes: ['svcB', 'dbB'],
@@ -1252,7 +1252,7 @@
           tag: '🛡️ Inbox 去重',
           tagTone: 'ok',
           narTone: 'ok',
-          desc: '出貨服務開啟 Shipping TX 嘗試寫入 inbox_messages(evt-001)，立即命中唯一鍵衝突！確認 ORD-101 已於先前回合開立出貨單，因此完全略過寫入 shipments（ship_count 維持 1）。',
+          desc: '出貨服務開啟 Shipping TX 嘗試寫入 inbox_messages(evt-001)，立即命中唯一鍵衝突！確認這筆 evt-001（ORD-101 的 OrderPaid 事件）已於先前回合處理開單，因此完全略過寫入 shipments（ship_count 維持 1）。',
           impact: '已成功完成去重驗證，不需重複出貨即可直接回傳冪等 200 OK。',
           log: '出貨服務命中 inbox_messages(evt-001) 去重攔截，略過重複開單 (ship_count=1)',
           activeNodes: ['svcB', 'dbB'],

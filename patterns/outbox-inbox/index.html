@@ -145,7 +145,7 @@
             <div class="ka-callout__title">常見迷思：把呼叫出貨服務 API（POST /shipments）寫進 Order DB 的 BEGIN ... COMMIT 裡面就能保證原子性？</div>
             <p>
               將外部 HTTP / RPC 呼叫放進資料庫交易區塊內，並不會讓 <code>Order DB</code> 與<strong>出貨服務</strong>共用同一個提交點，反而同時帶來兩個風險：
-              第一，即使 <code>POST /shipments</code> 成功回傳 <code>200 OK</code>，後續 <code>Order DB</code> 執行 <code>COMMIT</code> 仍可能因交易衝突、COMMIT 階段的 Deferred Constraint（延遲條件約束）檢查失敗，或在 <code>COMMIT</code> 完成前因連線中斷或資料庫異常而 Rollback（若 DB 已 commit 才斷線則為不確定狀態 Uncertain Outcome），已觸發的出貨作業依舊無法撤回（仍是沒成交卻出貨）；
+              第一，即使 <code>POST /shipments</code> 成功回傳 <code>200 OK</code>，後續 <code>Order DB</code> 執行 <code>COMMIT</code> 仍可能因交易衝突、COMMIT 階段的 Deferred Constraint（延遲條件約束）檢查失敗，或在 <code>COMMIT</code> 完成前因連線中斷或資料庫異常而 Rollback（若 DB 已 <code>COMMIT</code> 才斷線則為不確定狀態 Uncertain Outcome），已觸發的出貨作業依舊無法撤回（仍是沒成交卻出貨）；
               第二，一旦下游 API 遇到網路延遲或逾時，長耗時的網路 I/O 會持續佔住訂單資料表的 Row Lock 與連線池，拖垮整個結帳服務。
             </p>
           </div>
@@ -789,7 +789,7 @@
                 <tr>
                   <td><strong>主資料庫額外負載</strong></td>
                   <td>需定期執行 <code>SELECT</code> 與狀態 <code>UPDATE</code>（靠 Partial Index 降載）</td>
-                  <td>僅循序讀取 PostgreSQL Logical Replication（WAL）／MySQL Binlog，不掃描資料表本身（Heap / Table Pages）</td>
+                  <td>僅循序讀取 PostgreSQL Logical Replication（WAL） / MySQL Binlog，不掃描資料表本身（Heap / Table Pages）</td>
                 </tr>
                 <tr>
                   <td><strong>基礎設施複雜度</strong></td>
@@ -804,7 +804,7 @@
                 <tr>
                   <td><strong>事件順序保證（Ordering Guarantee）</strong></td>
                   <td>需明確以 <code>order_id</code> 循序派發（Per-Key Ordering），或攜帶單調遞增版本號（<code>version</code>）於接收端把關</td>
-                  <td>擷取端天然貼合 WAL 提交順序（Commit LSN）；端對端送達順序仍需搭配同 <code>order_id</code> 循序派發</td>
+                  <td>擷取端天然貼合 WAL 提交順序（Commit LSN）；End-to-End 送達順序仍需搭配同 <code>order_id</code> 循序派發</td>
                 </tr>
                 <tr>
                   <td><strong>資料庫引擎耦合</strong></td>
@@ -813,8 +813,8 @@
                 </tr>
                 <tr>
                   <td><strong>最佳採用時機</strong></td>
-                  <td>團隊尚未維運 CDC 平台、訂單流量中低（低～中 Throughput）且可接受百毫秒延遲</td>
-                  <td>大型促銷高流量（高 Throughput）訂單、追求即時出貨通知、或已建置串流 Pipeline（如搭配第 07 章的 Broker）</td>
+                  <td>團隊尚未維運 CDC 平台、訂單流量中低（低～中 Throughput）且可接受數百毫秒至數秒延遲</td>
+                  <td>大型促銷高流量（高 Throughput）訂單、追求即時出貨通知或已建置串流 Pipeline（如搭配第 07 章的 Broker）</td>
                 </tr>
               </tbody>
             </table>
@@ -823,7 +823,7 @@
           <div class="ka-callout ka-callout--info oi-mt-md">
             <div class="ka-callout__title">關鍵提醒：改用 CDC 就能省略出貨服務的 Inbox 嗎？</div>
             <p>
-              <strong>不能。</strong>CDC Worker 同樣夾在「呼叫 <code>POST /shipments</code>（收到 <code>200 OK</code>）」與「保存自身讀取進度（Offset Commit）」兩個獨立操作之間。當 Worker 在對方已開單後、提交自身 Offset 前發生重啟、連線中斷或資料庫 Primary/Replica Failover（主備切換），復原後必會重新讀取該段 WAL 並再度呼叫同一筆 <code>evt-001</code>（就算實務上搭配 Broker 或 Retry / DLQ 機制避免卡住單一 Offset，重複投遞仍會發生）。因此無論 Relay 採 Polling 或 CDC，發送端提供給下游的永遠是 <strong>At-Least-Once</strong>，<strong>出貨服務</strong>依然必須依賴 <code>Inbox</code> 唯一鍵防線避免重複寄貨。
+              <strong>不能。</strong>CDC Worker 同樣夾在「呼叫 <code>POST /shipments</code>（收到 <code>200 OK</code>）」與「保存自身讀取進度（Offset Commit）」兩個獨立操作之間。當 Worker 在對方已開單後、提交自身 Offset 前發生重啟、連線中斷或資料庫 Primary/Replica Failover（主備切換），復原後便可能重新讀取該段 WAL 並再度呼叫同一筆 <code>evt-001</code>（就算實務上搭配 Broker 或 Retry / DLQ 機制避免卡住單一 Offset，重複投遞仍會發生）。因此無論 Relay 採 Polling 或 CDC，發送端提供給下游的永遠是 <strong>At-Least-Once</strong>，<strong>出貨服務</strong>依然必須依賴 <code>Inbox</code> 唯一鍵防線避免重複寄貨。
             </p>
           </div>
         </section>
@@ -851,7 +851,7 @@
             <div id="panel-impl-outbox">
               <div class="ka-code" data-ka-copy>
                 <div class="ka-code__bar">
-                  <span class="ka-code__title">order_db_outbox.sql — 訂單表、Outbox 建立資料表與訂單服務 Local Transaction</span>
+                  <span class="ka-code__title">order_db_outbox.sql — 訂單表、Outbox 建表與訂單服務 Local Transaction</span>
                 </div>
                 <div class="ka-code__body"><pre><code><span class="tok-cmt">-- 1. 訂單主表（Order DB）</span>
 <span class="tok-kw">CREATE TABLE</span> <span class="tok-type">orders</span> (
@@ -1091,7 +1091,7 @@
                   長期運行的電商系統會累積數億筆已送達或已去重紀錄，若用大量 <code>DELETE</code> 清理容易引起資料表膨脹（Table Bloat）、Vacuum 壓力與鎖競爭（Lock Contention）；反之若為了省空間而過早清除 <code>inbox_messages</code>，當維運 Replay（重新派送）<code>DEAD_LETTER</code> 補發紀錄（或上游補發舊事件）時，失去去重鍵（Deduplication Key）的<strong>出貨服務</strong>將會為同一筆訂單再開一張出貨單。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong>PostgreSQL 規定分區表的每一個 <code>PRIMARY KEY</code>／<code>UNIQUE</code> Constraint 都必須包含所有分區鍵，因此 <code>inbox_messages</code> 若對 <code>received_at</code> 分區將無法建立資料表；若硬將時間欄位納入主鍵，跨日或跨月邊界的重試就無法命中唯一鍵而漏擋重複請求。實務建議讓 <code>message_id</code> 採用內含時間順序的 <strong>UUIDv7</strong>，對 <code>inbox_messages</code> 直接以 <code>message_id</code> 建立 Range Partitioning（若 <code>outbox_messages</code> 也需同樣分區，則須改以 <code>message_id</code> 直接作 <code>PRIMARY KEY</code> 並移除獨立的 <code>id BIGSERIAL</code>），以兼顧全域唯一性與分區清理；刪除過期分區時，於 PostgreSQL 執行 <code>ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY</code> 後再 <code>DROP TABLE</code>（MySQL／Oracle 則對應 <code>DROP PARTITION</code>），且 <strong>Inbox 保留期必須嚴格大於「Outbox 最大重試時間 ＋ <code>DEAD_LETTER</code> 人工修復 Replay 時間視窗（Time Window）」</strong>（若有引入 Broker 亦須涵蓋其保留期）。
+                  <strong>防禦解法：</strong>PostgreSQL 規定分區表的每一個 <code>PRIMARY KEY</code>／<code>UNIQUE</code> Constraint 都必須包含所有分區鍵，因此 <code>inbox_messages</code> 若對 <code>received_at</code> 分區，將無法保留 <code>PRIMARY KEY (consumer_id, message_id)</code> 建立資料表；若硬將時間欄位納入主鍵，跨日或跨月邊界的重試就無法命中唯一鍵而漏擋重複請求。實務建議讓 <code>message_id</code> 採用內含時間順序的 <strong>UUIDv7</strong>，對 <code>inbox_messages</code> 直接以 <code>message_id</code> 建立 Range Partitioning（若 <code>outbox_messages</code> 也需同樣分區，則須改以 <code>message_id</code> 直接作 <code>PRIMARY KEY</code> 並移除獨立的 <code>id BIGSERIAL</code>），以兼顧全域唯一性與分區清理；刪除過期分區時，於 PostgreSQL 執行 <code>ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY</code> 後再 <code>DROP TABLE</code>（MySQL／Oracle 則對應 <code>DROP PARTITION</code>），且 <strong>Inbox 保留期必須嚴格大於「Outbox 最大重試時間 ＋ <code>DEAD_LETTER</code> 人工修復 Replay 時間視窗（Time Window）」</strong>（若有引入 Broker 亦須涵蓋其保留期）。
                 </p>
               </div>
             </details>
@@ -1198,7 +1198,7 @@
               </div>
               <ul class="oi-list">
                 <li><strong>適用情境：</strong>1 對 1 跨服務呼叫、串接第三方物流／金流 API 或外部 Webhook 派發。</li>
-                <li><strong>確認與重試：</strong>僅由 <code>Outbox Relay</code> 單段控制；沒收到 <code>HTTP 2xx</code>（如 <code>200 OK</code>）就重試，架構精簡且零 MQ 維運成本。</li>
+                <li><strong>確認與重試：</strong>僅由 <code>Outbox Relay</code> 單段控制；遇到逾時或 <code>5xx</code> 等可重試錯誤即自動重試（不可重試的 <code>4xx</code> 則直接轉入 <code>DEAD_LETTER</code>），架構精簡且零 MQ 維運成本。</li>
               </ul>
             </article>
 
@@ -1249,7 +1249,7 @@
               </div>
               <ul class="oi-list">
                 <li><strong>適用情境：</strong>1 對 N 事件廣播（下單同時觸發出貨、入點數、開電子發票）、大型促銷吸收尖峰流量（Load Leveling）或容許下游長時間離線緩衝。</li>
-                <li><strong>關鍵保證（Invariant）：</strong><code>outbox_messages</code> 與 <code>inbox_messages</code> 資料表及核心 ACID 交易邏輯<strong>不必改寫</strong>；只需把 Relay 的投遞目標由 <code>POST API</code> 換成 <code>broker.publish()</code>，接收端外層改為 Consumer 訂閱處理，並於 <code>COMMIT</code> 後送出 <code>ACK</code>（RabbitMQ／SQS）或 <code>Commit Offset</code>（Kafka）。</li>
+                <li><strong>關鍵保證（Invariant）：</strong><code>outbox_messages</code> 與 <code>inbox_messages</code> 資料表及核心 ACID 交易邏輯<strong>不必改寫</strong>；只需把 Relay 的投遞目標由 <code>POST API</code> 換成 <code>broker.publish()</code>，接收端外層改為 Consumer 訂閱處理，並於 <code>COMMIT</code> 後送出 <code>ACK</code>（RabbitMQ / SQS）或 <code>Commit Offset</code>（Kafka）。</li>
               </ul>
             </article>
           </div>
