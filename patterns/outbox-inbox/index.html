@@ -1005,7 +1005,7 @@
   <span class="tok-kw">RETURNING</span> shipment_id;
 <span class="tok-kw">COMMIT</span>;
 
-<span class="tok-cmt">-- 4. 唯有確定 Shipping DB COMMIT 成功後，最後才回傳 HTTP 200 OK（若改採 Broker 則在此送出 ACK 或 Commit Offset）
+<span class="tok-cmt">-- 4. 唯有確定 Shipping DB COMMIT 成功後，最後才回傳 HTTP 200 OK（若改採 Broker 則在此送出 ACK、DeleteMessage 或 Commit Offset）
 -- return res.status(200).json({ orderId: $2, deduplicated: rows.length === 0 });</span></code></pre></div>
               </div>
             </div>
