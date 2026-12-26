@@ -124,7 +124,7 @@
   }
 
   /* ========================================================================
-     Left Card: Transactional Outbox (Consistency + No Loss + At-Least-Once)
+     Top Card: Transactional Outbox (Consistency + No Loss + At-Least-Once)
      ======================================================================== */
   var OUTBOX_STEPS = [
     {
@@ -220,7 +220,7 @@
   ];
 
   /* ========================================================================
-     Right Card: Transactional Inbox (Dedup + Idempotent = Effectively-Once)
+     Bottom Card: Transactional Inbox (Dedup + Idempotent = Effectively-Once)
      ======================================================================== */
   var INBOX_STEPS = [
     {

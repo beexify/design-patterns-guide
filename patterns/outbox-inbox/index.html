@@ -1091,7 +1091,7 @@
                   長期運行的電商系統會累積數億筆已送達或已去重紀錄，若用大量 <code>DELETE</code> 清理容易引起資料表膨脹（Table Bloat）、Vacuum 壓力與鎖競爭（Lock Contention）；反之若為了省空間而過早清除 <code>inbox_messages</code>，當維運 Replay（重新派送）<code>DEAD_LETTER</code> 補發紀錄（或上游補發舊事件）時，失去去重鍵（Deduplication Key）的<strong>出貨服務</strong>將會為同一筆訂單再開一張出貨單。
                 </p>
                 <p>
-                  <strong>防禦解法：</strong>PostgreSQL 規定分區表的每一個 <code>PRIMARY KEY</code>／<code>UNIQUE</code> Constraint 都必須包含所有分區鍵，因此 <code>inbox_messages</code> 若對 <code>received_at</code> 分區，將無法保留 <code>PRIMARY KEY (consumer_id, message_id)</code> 建立資料表；若硬將時間欄位納入主鍵，跨日或跨月邊界的重試就無法命中唯一鍵而漏擋重複請求。實務建議讓 <code>message_id</code> 採用內含時間順序的 <strong>UUIDv7</strong>，對 <code>inbox_messages</code> 直接以 <code>message_id</code> 建立 Range Partitioning（若 <code>outbox_messages</code> 也需同樣分區，則須改以 <code>message_id</code> 直接作 <code>PRIMARY KEY</code> 並移除獨立的 <code>id BIGSERIAL</code>），以兼顧全域唯一性與分區清理；刪除過期分區時，於 PostgreSQL 執行 <code>ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY</code> 後再 <code>DROP TABLE</code>（MySQL／Oracle 則對應 <code>DROP PARTITION</code>），且 <strong>Inbox 保留期必須嚴格大於「Outbox 最大重試時間 ＋ <code>DEAD_LETTER</code> 人工修復 Replay 時間視窗（Time Window）」</strong>（若有引入 Broker 亦須涵蓋其保留期）。
+                  <strong>防禦解法：</strong>PostgreSQL 規定分區表的每一個 <code>PRIMARY KEY</code> / <code>UNIQUE</code> Constraint 都必須包含所有分區鍵，因此 <code>inbox_messages</code> 若對 <code>received_at</code> 分區，將無法保留 <code>PRIMARY KEY (consumer_id, message_id)</code> 建立資料表；若硬將時間欄位納入主鍵，跨日或跨月邊界的重試就無法命中唯一鍵而漏擋重複請求。實務建議讓 <code>message_id</code> 採用內含時間順序的 <strong>UUIDv7</strong>，對 <code>inbox_messages</code> 直接以 <code>message_id</code> 建立 Range Partitioning（若 <code>outbox_messages</code> 也需同樣分區，則須改以 <code>message_id</code> 直接作 <code>PRIMARY KEY</code> 並移除獨立的 <code>id BIGSERIAL</code>），以兼顧全域唯一性與分區清理；刪除過期分區時，於 PostgreSQL 執行 <code>ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY</code> 後再 <code>DROP TABLE</code>（MySQL / Oracle 則對應 <code>DROP PARTITION</code>），且 <strong>Inbox 保留期必須嚴格大於「Outbox 最大重試時間 ＋ <code>DEAD_LETTER</code> 人工修復 Replay 時間視窗（Time Window）」</strong>（若有引入 Broker 亦須涵蓋其保留期）。
                 </p>
               </div>
             </details>
@@ -1249,7 +1249,7 @@
               </div>
               <ul class="oi-list">
                 <li><strong>適用情境：</strong>1 對 N 事件廣播（下單同時觸發出貨、入點數、開電子發票）、大型促銷吸收尖峰流量（Load Leveling）或容許下游長時間離線緩衝。</li>
-                <li><strong>關鍵保證（Invariant）：</strong><code>outbox_messages</code> 與 <code>inbox_messages</code> 資料表及核心 ACID 交易邏輯<strong>不必改寫</strong>；只需把 Relay 的投遞目標由 <code>POST API</code> 換成 <code>broker.publish()</code>，接收端外層改為 Consumer 訂閱處理，並於 <code>COMMIT</code> 後送出 <code>ACK</code>（RabbitMQ / SQS）或 <code>Commit Offset</code>（Kafka）。</li>
+                <li><strong>關鍵保證（Invariant）：</strong><code>outbox_messages</code> 與 <code>inbox_messages</code> 資料表及核心 ACID 交易邏輯<strong>不必改寫</strong>；只需把 Relay 的投遞目標由 <code>POST API</code> 換成 <code>broker.publish()</code>，接收端外層改為 Consumer 訂閱處理，並於 <code>COMMIT</code> 後送出 <code>ACK</code>（RabbitMQ）、<code>DeleteMessage</code>（SQS）或 <code>Commit Offset</code>（Kafka）。</li>
               </ul>
             </article>
           </div>
@@ -1271,8 +1271,8 @@
                 </tr>
                 <tr>
                   <td><strong>成功確認訊號</strong></td>
-                  <td>下游回傳 <code>HTTP 2xx</code>（如 <code>200 OK</code>／<code>202 Accepted</code>）</td>
-                  <td>Broker 持久化確認 ＋ 下游 Consumer 回傳 <code>ACK</code>／<code>Commit Offset</code></td>
+                  <td>下游回傳 <code>HTTP 2xx</code>（如 <code>200 OK</code> / <code>202 Accepted</code>）</td>
+                  <td>Broker 持久化確認 ＋ 下游 Consumer 回傳 <code>ACK</code> / <code>DeleteMessage</code> / <code>Commit Offset</code></td>
                 </tr>
                 <tr>
                   <td><strong>重送發起者</strong></td>

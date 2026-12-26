@@ -271,7 +271,7 @@
           narTone: 'warn',
           desc: '出貨服務向訂單服務回傳 HTTP 200 OK，宣告 SHP-101 已建立並排入出貨作業。',
           impact: '外部副作用已成既定事實，接下來訂單服務嘗試將 ORD-101 寫入 Order DB。',
-          log: '出貨服務回傳 HTTP 200 OK (SHP-101 已排入出貨)',
+          log: '出貨服務回傳 HTTP 200 OK（SHP-101 已排入出貨）',
           activeNodes: ['svcB', 'svcA'],
           edge: { from: 'svcB', to: 'svcA', label: '200 OK', tone: 'warn' },
           packet: { from: 'svcB', to: 'svcA', label: '200 OK', tone: 'warn' },
@@ -650,7 +650,7 @@
           impact: '準備跨越邊界呼叫出貨服務 API。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 擷取到 evt-001 (WAL 已提交)'
+              ? 'Relay [CDC] 擷取到 evt-001（WAL 已提交）'
               : 'Relay [Polling] 領取到 evt-001 (status = PENDING)';
           },
           activeNodes: ['dbA', 'relay'],
@@ -1091,7 +1091,7 @@
           impact: '準備跨越邊界呼叫出貨服務 API。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 擷取到 evt-001 (WAL 已提交)'
+              ? 'Relay [CDC] 擷取到 evt-001（WAL 已提交）'
               : 'Relay [Polling] 領取到 evt-001 (status = PENDING)';
           },
           activeNodes: ['dbA', 'relay'],
@@ -1434,7 +1434,7 @@
           impact: '準備呼叫出貨服務 API。',
           log: function (relayMode) {
             return relayMode === 'cdc'
-              ? 'Relay [CDC] 擷取到 evt-001 (WAL 已提交)'
+              ? 'Relay [CDC] 擷取到 evt-001（WAL 已提交）'
               : 'Relay [Polling] 領取到 evt-001 (status = PENDING)';
           },
           activeNodes: ['dbA', 'relay'],
@@ -2258,7 +2258,7 @@
           mismatchPill: null
         },
         {
-          caption: '2. ⚡ Order DB 寫入失敗：服務中斷、斷線或 Constraint／Optimistic Lock 衝突，無法更新為 PAID，訂單仍是 PENDING！',
+          caption: '2. ⚡ Order DB 寫入失敗：服務中斷、斷線或 Constraint / Optimistic Lock 衝突，無法更新為 PAID，訂單仍是 PENDING！',
           captionTone: 'danger',
           svc: { sub: '⚡ 寫入失敗', state: 'danger' },
           db: { sub: '寫入失敗 ✗', state: 'danger' },
