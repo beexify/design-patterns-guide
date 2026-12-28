@@ -41,7 +41,7 @@ design-patterns-guide/
 
 本專案採用純靜態資料驅動設計，新增模式不需要改動首頁或全站導覽列：
 
-1. 在 `patterns/<new-slug>/` 建立新資料夾與 `index.html`（於 `<html lang="zh-Hant" data-ka-accent="teal">` 與 `<body data-ka-base="../.." data-ka-page="<new-slug>">` 引入 `https://beexify.github.io/framework/v1/framework.css`、`../../data/patterns.js`、`../../site.config.js`、`registry.js` 與 `ka.js`）。
+1. 在 `patterns/<new-slug>/` 建立新資料夾與 `index.html`（於 `<html lang="zh-Hant" data-ka-accent="teal">` 的 `<head>` 放入防閃爍 `localStorage('ka-theme')` inline `<script>`，並於 `<body data-ka-base="../.." data-ka-page="<new-slug>">` 引入 `https://beexify.github.io/framework/v1/framework.css`、`../../data/patterns.js`、`../../site.config.js`、`registry.js` 與 `ka.js`）。
 2. 在 [`data/patterns.js`](./data/patterns.js) 的 `window.DESIGN_PATTERNS` 陣列新增一筆模式設定物件。
 3. 同步更新總站 `beexify/beexify.github.io` 的 `framework/v1/registry.js`（`topicCount` 與 `updatedAt`），並於 `beexify/beexify.github.io` 目錄執行 `node scripts/validate.mjs` 確認全數 `PASS`。
 4. 推送到 `main` 分支後，首頁目錄、分類篩選、搜尋與頂部頁首切換選單／上下頁都會自動更新，並由 GitHub Pages 自動部署。
@@ -56,4 +56,12 @@ design-patterns-guide/
 python3 -m http.server 8765
 ```
 
-接著打開瀏覽器造訪 `http://localhost:8765/`。
+接著開啟瀏覽器造訪 `http://localhost:8765/`。
+
+若要連同中央總站與尚未發布的 `framework/v1` 進行同源整合預覽，請於 `beexify/beexify.github.io` 目錄執行：
+
+```bash
+node scripts/preview.mjs
+```
+
+並開啟瀏覽器造訪 `http://localhost:8780/design-patterns-guide/`。

@@ -326,7 +326,7 @@
           btn.classList.add('is-active');
           if (tone === 'ok' || tone === 'warn') btn.classList.add('is-' + tone);
         }
-        btn.setAttribute('aria-selected', isBtnActive ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', isBtnActive ? 'true' : 'false');
       }
 
       for (i = 0; i < proseItems.length; i++) {

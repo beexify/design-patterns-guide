@@ -82,11 +82,11 @@
                 <span class="ka-tag ka-tag--danger">通知遺失（付錢沒出貨）</span>
               </div>
               <div class="oi-dw-stage">
-                <div class="oi-dw-steps" data-oi-dw-steps="orderA" role="tablist" aria-label="寫入順序 A 動畫步驟">
-                  <button type="button" class="oi-dw-step-btn is-active" data-step="0" role="tab" aria-selected="true">0. 待機</button>
-                  <button type="button" class="oi-dw-step-btn" data-step="1" role="tab" aria-selected="false">1. 寫 DB</button>
-                  <button type="button" class="oi-dw-step-btn" data-step="2" role="tab" aria-selected="false">2. ⚡中斷</button>
-                  <button type="button" class="oi-dw-step-btn" data-step="3" role="tab" aria-selected="false">3. 漏出貨</button>
+                <div class="oi-dw-steps" data-oi-dw-steps="orderA" role="group" aria-label="寫入順序 A 動畫步驟">
+                  <button type="button" class="oi-dw-step-btn is-active" data-step="0" aria-pressed="true">0. 待機</button>
+                  <button type="button" class="oi-dw-step-btn" data-step="1" aria-pressed="false">1. 寫 DB</button>
+                  <button type="button" class="oi-dw-step-btn" data-step="2" aria-pressed="false">2. ⚡中斷</button>
+                  <button type="button" class="oi-dw-step-btn" data-step="3" aria-pressed="false">3. 漏出貨</button>
                 </div>
                 <div class="oi-dw-canvas-wrap">
                   <canvas
@@ -114,11 +114,11 @@
                 <span class="ka-tag ka-tag--danger">Phantom Request（沒成交卻出貨）</span>
               </div>
               <div class="oi-dw-stage">
-                <div class="oi-dw-steps" data-oi-dw-steps="orderB" role="tablist" aria-label="寫入順序 B 動畫步驟">
-                  <button type="button" class="oi-dw-step-btn is-active" data-step="0" role="tab" aria-selected="true">0. 待機</button>
-                  <button type="button" class="oi-dw-step-btn" data-step="1" role="tab" aria-selected="false">1. 呼叫 API</button>
-                  <button type="button" class="oi-dw-step-btn" data-step="2" role="tab" aria-selected="false">2. ⚡寫入失敗</button>
-                  <button type="button" class="oi-dw-step-btn" data-step="3" role="tab" aria-selected="false">3. 誤出貨</button>
+                <div class="oi-dw-steps" data-oi-dw-steps="orderB" role="group" aria-label="寫入順序 B 動畫步驟">
+                  <button type="button" class="oi-dw-step-btn is-active" data-step="0" aria-pressed="true">0. 待機</button>
+                  <button type="button" class="oi-dw-step-btn" data-step="1" aria-pressed="false">1. 呼叫 API</button>
+                  <button type="button" class="oi-dw-step-btn" data-step="2" aria-pressed="false">2. ⚡寫入失敗</button>
+                  <button type="button" class="oi-dw-step-btn" data-step="3" aria-pressed="false">3. 誤出貨</button>
                 </div>
                 <div class="oi-dw-canvas-wrap">
                   <canvas
@@ -199,11 +199,11 @@
 
               <div class="oi-mech-body">
                 <div class="oi-mech-stage" id="oi-mech-stage-outbox" data-mech-card="outbox">
-                  <div class="oi-mech-steps" role="tablist" aria-label="Transactional Outbox 機制步驟">
-                    <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" role="tab" aria-selected="true">1. 同交易</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="2" role="tab" aria-selected="false">2. 同提交</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="3" role="tab" aria-selected="false">3. Relay 呼叫</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="4" role="tab" aria-selected="false">4. 至少一次</button>
+                  <div class="oi-mech-steps" role="group" aria-label="Transactional Outbox 機制步驟">
+                    <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" aria-pressed="true">1. 同交易</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="2" aria-pressed="false">2. 同提交</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="3" aria-pressed="false">3. Relay 呼叫</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="4" aria-pressed="false">4. 至少一次</button>
                   </div>
 
                   <div class="oi-mech-canvas-wrap">
@@ -375,11 +375,11 @@
 
               <div class="oi-mech-body">
                 <div class="oi-mech-stage" id="oi-mech-stage-inbox" data-mech-card="inbox">
-                  <div class="oi-mech-steps" role="tablist" aria-label="Transactional Inbox 機制步驟">
-                    <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" role="tab" aria-selected="true">1. 收請求</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="2" role="tab" aria-selected="false">2. 寫入主鍵</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="3" role="tab" aria-selected="false">3. 條件開單</button>
-                    <button type="button" class="oi-mech-step-btn" data-mech-step="4" role="tab" aria-selected="false">4. 回 200 OK</button>
+                  <div class="oi-mech-steps" role="group" aria-label="Transactional Inbox 機制步驟">
+                    <button type="button" class="oi-mech-step-btn is-active" data-mech-step="1" aria-pressed="true">1. 收請求</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="2" aria-pressed="false">2. 寫入主鍵</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="3" aria-pressed="false">3. 條件開單</button>
+                    <button type="button" class="oi-mech-step-btn" data-mech-step="4" aria-pressed="false">4. 回 200 OK</button>
                   </div>
 
                   <div class="oi-mech-canvas-wrap">
@@ -583,8 +583,8 @@
                 <div class="oi-relay-group" id="oi-relay-group">
                   <span class="oi-sim-toolbar__label">Relay</span>
                   <div class="ka-segmented oi-segmented-compact" id="oi-relay-mode" role="group" aria-label="切換 Outbox Relay 擷取方式">
-                    <button type="button" class="ka-segmented__btn is-active" data-relay="polling" title="Polling Publisher (SKIP LOCKED)">Polling</button>
-                    <button type="button" class="ka-segmented__btn" data-relay="cdc" title="CDC (WAL / Binlog Tailing)">CDC</button>
+                    <button type="button" class="ka-segmented__btn is-active" data-relay="polling" aria-pressed="true" title="Polling Publisher (SKIP LOCKED)">Polling</button>
+                    <button type="button" class="ka-segmented__btn" data-relay="cdc" aria-pressed="false" title="CDC (WAL / Binlog Tailing)">CDC</button>
                   </div>
                   <span class="oi-sim-toolbar__hint" id="oi-relay-hint">此反例未使用 Outbox Relay（切換偏好仍會保留）</span>
                 </div>
@@ -612,7 +612,7 @@
                     <span class="ka-legend__item"><span class="ka-legend__swatch" style="background:var(--ka-danger)"></span>非原子裂縫 / 分歧</span>
                   </div>
                   <div class="oi-stage-bar__actions">
-                    <button type="button" class="ka-btn ka-btn--sm oi-state-toggle" id="oi-state-toggle" aria-pressed="true" title="切換資料表狀態詳情顯示（專注模式快捷鍵 S）">隱藏表狀態</button>
+                    <button type="button" class="ka-btn ka-btn--sm oi-state-toggle" id="oi-state-toggle" aria-pressed="true" title="切換資料表狀態詳情顯示（專注模式快速鍵 S）">隱藏表狀態</button>
                     <span class="ka-tag oi-verdict-badge" id="oi-verdict-badge">初始狀態（準備演練）</span>
                   </div>
                 </div>
@@ -848,7 +848,7 @@
               <button type="button" class="ka-tab" data-ka-tab="impl-version" aria-controls="panel-impl-version" role="tab">4. 進階對照 · 何時能用版本號替代 Inbox？</button>
             </div>
 
-            <div id="panel-impl-outbox">
+            <div id="panel-impl-outbox" role="tabpanel">
               <div class="ka-code" data-ka-copy>
                 <div class="ka-code__bar">
                   <span class="ka-code__title">order_db_outbox.sql — 訂單表、Outbox 建表與訂單服務 Local Transaction</span>
@@ -907,7 +907,7 @@
               </div>
             </div>
 
-            <div id="panel-impl-relay" hidden>
+            <div id="panel-impl-relay" role="tabpanel" hidden>
               <div class="ka-code" data-ka-copy>
                 <div class="ka-code__bar">
                   <span class="ka-code__title">relay_polling_lease.sql — 多 Instance SKIP LOCKED 領取與短交易 Lease 設計</span>
@@ -966,7 +966,7 @@
               </div>
             </div>
 
-            <div id="panel-impl-inbox" hidden>
+            <div id="panel-impl-inbox" role="tabpanel" hidden>
               <div class="ka-code" data-ka-copy>
                 <div class="ka-code__bar">
                   <span class="ka-code__title">shipping_db_inbox.sql — 複合主鍵去重表與出貨服務原子接收交易</span>
@@ -1010,7 +1010,7 @@
               </div>
             </div>
 
-            <div id="panel-impl-version" hidden>
+            <div id="panel-impl-version" role="tabpanel" hidden>
               <div class="ka-code" data-ka-copy>
                 <div class="ka-code__bar">
                   <span class="ka-code__title">natural_idempotency.sql — 何時可用版本號覆蓋替代 Inbox？</span>

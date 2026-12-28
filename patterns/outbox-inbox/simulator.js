@@ -111,7 +111,7 @@
           tagTone: '',
           narTone: '',
           desc: '系統處於初始基準：Order DB 的訂單 ORD-101 為 PENDING（待付款），Shipping DB 尚未開立任何出貨單（ship_count = 0）。',
-          impact: '本情境不使用 Outbox，將演示「先寫 Order DB、再呼叫出貨服務 API」為何會導致顧客付了錢卻沒出貨。',
+          impact: '本情境不使用 Outbox，將演練「先寫 Order DB、再呼叫出貨服務 API」為何會導致顧客付了錢卻沒出貨。',
           log: 'INIT: Order DB (ORD-101) = PENDING, 出貨單 = NONE, ship_count = 0 (Outbox DISABLED)',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
@@ -218,7 +218,7 @@
           tagTone: '',
           narTone: '',
           desc: '系統處於初始基準：Order DB 的訂單 ORD-101 為 PENDING，Shipping DB 尚未開立出貨單（ship_count = 0）。',
-          impact: '本情境將演示「先呼叫出貨服務 API、再寫 Order DB」為何會導致沒成交卻白白出貨。',
+          impact: '本情境將演練「先呼叫出貨服務 API、再寫 Order DB」為何會導致沒成交卻白白出貨。',
           log: 'INIT: Order DB (ORD-101) = PENDING, 出貨單 = NONE, ship_count = 0 (Outbox DISABLED)',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
@@ -348,7 +348,7 @@
           tagTone: '',
           narTone: '',
           desc: '系統處於初始基準：Order DB 的 ORD-101 為 PENDING，outbox_messages 為空，Shipping DB 尚未出貨（ship_count = 0）。',
-          impact: '將演示 Outbox 與 Inbox 如何於訂單服務與出貨服務各自分解為單一資料庫 ACID 交易（Local Transaction）。',
+          impact: '將演練 Outbox 與 Inbox 如何於訂單服務與出貨服務各自分解為單一資料庫 ACID 交易（Local Transaction）。',
           log: 'INIT: Order = PENDING, outbox = 空, 出貨單 = NONE, ship_count = 0',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
@@ -1375,7 +1375,7 @@
           tagTone: '',
           narTone: '',
           desc: '系統處於初始基準：ORD-101 為 PENDING，outbox_messages 為空，Shipping DB 尚未開單（ship_count = 0）；注意此情境刻意關閉 Shipping DB 的 inbox_messages 去重防線。',
-          impact: '將演示為何「只有 Outbox 不夠」，一旦發生逾時重試就會導致倉庫重複寄出 2 箱貨。',
+          impact: '將演練為何「只有 Outbox 不夠」，一旦發生逾時重試就會導致倉庫重複寄出 2 箱貨。',
           log: 'INIT: Order = PENDING, outbox = 空, 出貨單 = NONE (Inbox DISABLED), ship_count = 0',
           activeNodes: [],
           verdict: { tone: '', text: '初始狀態（準備演練）' },
@@ -2569,7 +2569,7 @@
             if (st.captionTone === 'warn') b.classList.add('is-warn');
             if (st.captionTone === 'danger') b.classList.add('is-danger');
           }
-          b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+          b.setAttribute('aria-pressed', isAct ? 'true' : 'false');
         }
       }
 
@@ -3148,7 +3148,9 @@
       relayMode = nextMode;
       var btns = relayModeEl.querySelectorAll('[data-relay]');
       for (var i = 0; i < btns.length; i++) {
-        btns[i].classList.toggle('is-active', btns[i].dataset.relay === relayMode);
+        var isRelayActive = btns[i].dataset.relay === relayMode;
+        btns[i].classList.toggle('is-active', isRelayActive);
+        btns[i].setAttribute('aria-pressed', isRelayActive ? 'true' : 'false');
       }
       renderAll(false);
     });

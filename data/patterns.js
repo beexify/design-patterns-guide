@@ -42,7 +42,7 @@ window.DESIGN_PATTERNS = [
     difficulty: '分散式實務核心',
     readTime: '約 10 分鐘互動圖解',
     summary:
-      '以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線圖解跨系統邊界的雙寫難題，透過寫入順序 A/B 動畫演示為何會漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以單一資料庫 ACID 達成 Effectively-Once（等效只執行一次）；文末另延伸說明何時導入 Message Broker。',
+      '以「電商下單 → 直接呼叫出貨服務 API」無 Queue 主線圖解跨系統邊界的雙寫難題，透過寫入順序 A/B 動畫示範為何會漏出貨或幽靈出貨，並演練 Outbox 與 Inbox 如何以單一資料庫 ACID 達成 Effectively-Once（等效只執行一次）；文末另延伸說明何時導入 Message Broker。',
     path: 'patterns/outbox-inbox/index.html',
     tags: [
       'Outbox',
