@@ -250,8 +250,8 @@
 .oi-mech-canvas-wrap {
   background-color: var(--ka-surface);
   background-image:
-    linear-gradient(to right, rgba(125, 138, 156, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(125, 138, 156, 0.08) 1px, transparent 1px);
+    linear-gradient(to right, var(--ka-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ka-grid-line) 1px, transparent 1px);
   background-size: 24px 24px;
   border: 1px solid var(--ka-border);
   border-radius: var(--ka-radius-sm);
@@ -753,13 +753,13 @@
 .oi-flow-step[data-mech-step].is-active.is-ok .oi-flow-num {
   background-color: var(--ka-ok);
   border-color: var(--ka-ok);
-  color: #FFFFFF;
+  color: var(--ka-ok-fg);
 }
 
 .oi-flow-step[data-mech-step].is-active.is-warn .oi-flow-num {
   background-color: var(--ka-warn);
   border-color: var(--ka-warn);
-  color: #FFFFFF;
+  color: var(--ka-warn-fg);
 }
 
 @media (max-width: 860px) {
@@ -942,8 +942,8 @@
   position: relative;
   background-color: var(--ka-surface);
   background-image:
-    linear-gradient(to right, rgba(125, 138, 156, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(125, 138, 156, 0.08) 1px, transparent 1px);
+    linear-gradient(to right, var(--ka-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ka-grid-line) 1px, transparent 1px);
   background-size: 32px 32px;
   border: 1px solid var(--ka-border);
   border-radius: var(--ka-radius-sm);
@@ -1563,13 +1563,9 @@ body.oi-sim-focus-open {
   position: fixed;
   inset: 0;
   z-index: 115;
-  background-color: rgba(12, 16, 23, 0.56);
+  background-color: var(--ka-backdrop);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-}
-
-[data-theme="dark"] .oi-sim-backdrop {
-  background-color: rgba(5, 8, 13, 0.72);
 }
 
 .oi-sim-card.is-expanded {
