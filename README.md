@@ -43,7 +43,8 @@ design-patterns-guide/
 
 1. 在 `patterns/<new-slug>/` 建立新資料夾與 `index.html`（於 `<html lang="zh-Hant" data-ka-accent="teal">` 與 `<body data-ka-base="../.." data-ka-page="<new-slug>">` 引入 `https://beexify.github.io/framework/v1/framework.css`、`../../data/patterns.js`、`../../site.config.js`、`registry.js` 與 `ka.js`）。
 2. 在 [`data/patterns.js`](./data/patterns.js) 的 `window.DESIGN_PATTERNS` 陣列新增一筆模式設定物件。
-3. 推送到 `main` 分支後，首頁目錄、分類篩選、搜尋與頂部頁首切換選單／上下頁都會自動更新，並由 GitHub Pages 自動部署。
+3. 同步更新總站 `beexify/beexify.github.io` 的 `framework/v1/registry.js`（`topicCount` 與 `updatedAt`），並於 `beexify/beexify.github.io` 目錄執行 `node scripts/validate.mjs` 確認全數 `PASS`。
+4. 推送到 `main` 分支後，首頁目錄、分類篩選、搜尋與頂部頁首切換選單／上下頁都會自動更新，並由 GitHub Pages 自動部署。
 
 ---
 
