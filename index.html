@@ -173,6 +173,7 @@
         }
 
         grid.innerHTML = filtered.map(function (p) {
+          var ch = patterns.indexOf(p) + 1;
           var highlightsHtml = (p.highlights || []).map(function (item) {
             return '<li>' + item + '</li>';
           }).join('');
@@ -185,11 +186,11 @@
             '<article class="ka-card ka-card--interactive ka-topic-card" data-pattern="' + p.slug + '">' +
               '<div>' +
                 '<div class="ka-topic-card__badges">' +
-                  '<span class="ka-tag ka-tag--accent">' + p.categoryLabel + '</span>' +
+                  '<span class="ka-tag ka-tag--accent">第 ' + ch + ' 章 · ' + p.categoryLabel + '</span>' +
                   '<span class="ka-tag">' + p.difficulty + '</span>' +
                   '<span class="ka-tag">' + p.readTime + '</span>' +
                 '</div>' +
-                '<h3 class="ka-topic-card__title">' + p.title + '</h3>' +
+                '<h3 class="ka-topic-card__title">' + ch + '. ' + p.title + '</h3>' +
                 '<div class="ka-topic-card__subtitle">' + p.zhTitle + '</div>' +
                 '<p class="ka-topic-card__summary">' + p.summary + '</p>' +
                 '<ul class="ka-topic-card__highlights">' + highlightsHtml + '</ul>' +

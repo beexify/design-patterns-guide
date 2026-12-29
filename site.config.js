@@ -5,11 +5,12 @@
 (function () {
   var patterns = Array.isArray(window.DESIGN_PATTERNS) ? window.DESIGN_PATTERNS : [];
   var pages = [{ id: 'home', title: '模式總覽', shortTitle: '模式總覽', path: 'index.html' }].concat(
-    patterns.map(function (p) {
+    patterns.map(function (p, idx) {
+      var ch = idx + 1;
       return {
         id: p.slug,
-        title: p.title + '（' + p.zhTitle + '）',
-        shortTitle: p.title,
+        title: '第 ' + ch + ' 章：' + p.title + '（' + p.zhTitle + '）',
+        shortTitle: ch + '. ' + p.title,
         path: p.path
       };
     })
